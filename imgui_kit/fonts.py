@@ -1,0 +1,407 @@
+"""Windows Font Discovery, Multi-Font CJK/Symbol Fallback Chain, and Live Font Settings UI.
+
+Supports:
+- Enumerating installed Windows fonts (Registry HKLM/HKCU + C:\\Windows\\Fonts + LocalAppData)
+- Merging Primary -> CJK fallback (msyh.ttc / YuGothM.ttc) -> Symbol fallback (seguisym.ttf)
+- Independent UI Font & Monospace Font pickers + size sliders (11-32 px)
+- Non-blocking native font file picker via portable_file_dialogs
+- Zero-restart live font reload executed safely in callbacks.pre_new_frame
+- ``use_mono()`` context manager for ImGui 1.93 two-arg ``push_font(font, size)``
+"""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from dataclasses import dataclass
+import os
+from typing import Callable
+
+from imgui_bundle import imgui, portable_file_dialogs as pfd
+
+try:
+    import winreg
+except Exception:
+    winreg = None
+
+
+@dataclass
+class FontEntry:
+    name: str
+    path: str
+    is_mono: bool
+
+
+_MONO_HINTS = (
+    "mono", "consolas", "courier", "code", "jetbrains", "cascadia",
+    "fira", "hack", "sarasa", "maple", "iosevka", "menlo", "meslo",
+    "dejavu sans mono", "ubuntu mono", "source code", "inconsolata",
+    "victor", "hermit", "fantasque", "lxgw", "wenkai mono", "fangsong",
+)
+
+_CJK_FALLBACK_CANDIDATES = (
+    r"C:\Windows\Fonts\msyh.ttc",
+    r"C:\Windows\Fonts\msyhbd.ttc",
+    r"C:\Windows\Fonts\YuGothM.ttc",
+    r"C:\Windows\Fonts\meiryo.ttc",
+    r"C:\Windows\Fonts\simhei.ttf",
+    r"C:\Windows\Fonts\simsun.ttc",
+)
+
+_SYMBOL_FALLBACK_CANDIDATES = (
+    r"C:\Windows\Fonts\seguisym.ttf",
+)
+
+_DEFAULT_UI_CANDIDATES = (
+    r"C:\Windows\Fonts\msyh.ttc",
+    r"C:\Windows\Fonts\YuGothM.ttc",
+    r"C:\Windows\Fonts\segoeui.ttf",
+)
+
+_DEFAULT_MONO_CANDIDATES = (
+    r"C:\Windows\Fonts\CascadiaMono.ttf",
+    r"C:\Windows\Fonts\consola.ttf",
+    r"C:\Windows\Fonts\lucon.ttf",
+)
+
+
+def _first_existing(paths: tuple[str, ...]) -> str:
+    for p in paths:
+        if os.path.isfile(p):
+            return p
+    return ""
+
+
+def discover_windows_fonts() -> list[FontEntry]:
+    """Enumerate installed .ttf/.ttc/.otf fonts on Windows."""
+    found: dict[str, FontEntry] = {}
+    win_fonts_dir = r"C:\Windows\Fonts"
+    local_fonts_dir = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts")
+
+    def _add(display_name: str, file_path: str):
+        if not file_path:
+            return
+        if not os.path.isabs(file_path):
+            p1 = os.path.join(win_fonts_dir, file_path)
+            p2 = os.path.join(local_fonts_dir, file_path)
+            file_path = p1 if os.path.isfile(p1) else (p2 if os.path.isfile(p2) else "")
+        if not file_path or not os.path.isfile(file_path):
+            return
+        ext = os.path.splitext(file_path)[1].lower()
+        if ext not in (".ttf", ".ttc", ".otf"):
+            return
+        key = os.path.normcase(os.path.abspath(file_path))
+        if key in found:
+            return
+        clean_name = display_name.replace(" (TrueType)", "").replace(" (OpenType)", "").strip()
+        if not clean_name:
+            clean_name = os.path.splitext(os.path.basename(file_path))[0]
+        low = (clean_name + " " + os.path.basename(file_path)).lower()
+        is_mono = any(h in low for h in _MONO_HINTS)
+        found[key] = FontEntry(name=clean_name, path=file_path, is_mono=is_mono)
+
+    if winreg is not None:
+        reg_paths = [
+            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"),
+            (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"),
+        ]
+        for root_key, subkey in reg_paths:
+            try:
+                with winreg.OpenKey(root_key, subkey) as k:
+                    i = 0
+                    while True:
+                        try:
+                            val_name, val_data, _ = winreg.EnumValue(k, i)
+                            if isinstance(val_data, str):
+                                _add(val_name, val_data)
+                            i += 1
+                        except OSError:
+                            break
+            except OSError:
+                pass
+
+    for d in (win_fonts_dir, local_fonts_dir):
+        if d and os.path.isdir(d):
+            try:
+                for fn in os.listdir(d):
+                    if os.path.splitext(fn)[1].lower() in (".ttf", ".ttc", ".otf"):
+                        _add(os.path.splitext(fn)[0], os.path.join(d, fn))
+            except OSError:
+                pass
+
+    return sorted(found.values(), key=lambda e: e.name.lower())
+
+
+class FontManager:
+    """Manages ImGui 1.93 UI + Monospace fonts with live reload and Settings modal."""
+
+    def __init__(
+        self,
+        ui_path: str = "",
+        ui_size: float = 16.0,
+        mono_path: str = "",
+        mono_size: float = 15.0,
+    ):
+        self.ui_path = ui_path if (ui_path and os.path.isfile(ui_path)) else _first_existing(_DEFAULT_UI_CANDIDATES)
+        self.ui_size = max(11.0, min(32.0, float(ui_size)))
+        self.mono_path = mono_path if (mono_path and os.path.isfile(mono_path)) else _first_existing(_DEFAULT_MONO_CANDIDATES)
+        self.mono_size = max(11.0, min(32.0, float(mono_size)))
+
+        self.ui_font = None
+        self.mono_font = None
+        self._pending_reload = False
+
+        # Modal state
+        self.modal_open = False
+        self._catalog: list[FontEntry] = []
+        self._search_ui = ""
+        self._search_mono = ""
+        self._mono_only = True
+        self._draft_ui_path = self.ui_path
+        self._draft_ui_size = self.ui_size
+        self._draft_mono_path = self.mono_path
+        self._draft_mono_size = self.mono_size
+        self._file_dialog = None
+        self._file_dialog_target = ""
+
+    def _build_font_chain(self, primary_path: str, size_px: float):
+        io = imgui.get_io()
+        cjk_fb = _first_existing(_CJK_FALLBACK_CANDIDATES)
+        sym_fb = _first_existing(_SYMBOL_FALLBACK_CANDIDATES)
+
+        base_path = primary_path if (primary_path and os.path.isfile(primary_path)) else cjk_fb
+        if not base_path:
+            return io.fonts.add_font_default()
+
+        cfg_main = imgui.ImFontConfig()
+        cfg_main.merge_mode = False
+        font = io.fonts.add_font_from_file_ttf(base_path, size_px, cfg_main)
+
+        norm_base = os.path.normcase(os.path.abspath(base_path))
+        if cjk_fb and os.path.normcase(os.path.abspath(cjk_fb)) != norm_base:
+            cfg_cjk = imgui.ImFontConfig()
+            cfg_cjk.merge_mode = True
+            io.fonts.add_font_from_file_ttf(cjk_fb, size_px, cfg_cjk)
+
+        if sym_fb and os.path.normcase(os.path.abspath(sym_fb)) != norm_base:
+            cfg_sym = imgui.ImFontConfig()
+            cfg_sym.merge_mode = True
+            io.fonts.add_font_from_file_ttf(sym_fb, size_px, cfg_sym)
+
+        return font
+
+    def load_fonts(self) -> None:
+        """Load or reload UI + Monospace fonts (safe in load_additional_fonts or pre_new_frame)."""
+        io = imgui.get_io()
+        self.ui_font = self._build_font_chain(self.ui_path, self.ui_size)
+        self.mono_font = self._build_font_chain(self.mono_path or self.ui_path, self.mono_size)
+        if self.ui_font is not None:
+            io.font_default = self.ui_font
+
+    @contextmanager
+    def use_mono(self, size: float | None = None):
+        """Context manager pushing the monospace font (ImGui 1.93 two-arg push_font)."""
+        if self.mono_font is not None:
+            imgui.push_font(self.mono_font, float(size if size is not None else self.mono_size))
+        try:
+            yield
+        finally:
+            if self.mono_font is not None:
+                imgui.pop_font()
+
+    @contextmanager
+    def use_ui(self, size: float | None = None):
+        """Context manager pushing the UI font at an optional override size."""
+        if self.ui_font is not None:
+            imgui.push_font(self.ui_font, float(size if size is not None else self.ui_size))
+        try:
+            yield
+        finally:
+            if self.ui_font is not None:
+                imgui.pop_font()
+
+    def push_mono(self, size: float | None = None) -> bool:
+        """Push monospace font directly (pair with ``pop_mono()``)."""
+        if self.mono_font is not None:
+            imgui.push_font(self.mono_font, float(size if size is not None else self.mono_size))
+            return True
+        return False
+
+    def pop_mono(self) -> None:
+        if self.mono_font is not None:
+            imgui.pop_font()
+
+    @property
+    def ui_font_size(self) -> float:
+        return self.ui_size
+
+    @property
+    def mono_font_size(self) -> float:
+        return self.mono_size
+
+    def system_fonts(self) -> list[FontEntry]:
+        if not self._catalog:
+            self._catalog = discover_windows_fonts()
+        return self._catalog
+
+    def refresh_system_fonts(self) -> list[FontEntry]:
+        self._catalog = discover_windows_fonts()
+        return self._catalog
+
+    def request_update(self, ui_path: str, ui_size: float, mono_path: str, mono_size: float) -> None:
+        self.ui_path = ui_path if (ui_path and os.path.isfile(ui_path)) else _first_existing(_DEFAULT_UI_CANDIDATES)
+        self.ui_size = max(11.0, min(32.0, float(ui_size)))
+        self.mono_path = mono_path if (mono_path and os.path.isfile(mono_path)) else _first_existing(_DEFAULT_MONO_CANDIDATES)
+        self.mono_size = max(11.0, min(32.0, float(mono_size)))
+        self.request_reload()
+
+    def request_reload(self) -> None:
+        self._pending_reload = True
+
+    def process_pending_reload(self) -> bool:
+        """Execute deferred font reload in pre_new_frame before NewFrame()."""
+        if not self._pending_reload:
+            return False
+        self._pending_reload = False
+        self.load_fonts()
+        return True
+
+    def open_modal(self) -> None:
+        if not self._catalog:
+            self._catalog = discover_windows_fonts()
+        self._draft_ui_path = self.ui_path
+        self._draft_ui_size = self.ui_size
+        self._draft_mono_path = self.mono_path
+        self._draft_mono_size = self.mono_size
+        self.modal_open = True
+
+    def is_dialog_active(self) -> bool:
+        return self._file_dialog is not None
+
+    def poll_dialog(self) -> None:
+        if self._file_dialog is not None and self._file_dialog.ready(0):
+            res = self._file_dialog.result()
+            self._file_dialog = None
+            if res:
+                chosen = res[0]
+                if os.path.isfile(chosen):
+                    if self._file_dialog_target == "ui":
+                        self._draft_ui_path = chosen
+                    elif self._file_dialog_target == "mono":
+                        self._draft_mono_path = chosen
+
+    def render_modal(self, on_applied: Callable[[], None] | None = None) -> None:
+        if self.modal_open:
+            imgui.open_popup("字体设置##imgui_kit_font_modal")
+            self.modal_open = False
+
+        vp = imgui.get_main_viewport()
+        imgui.set_next_window_pos(
+            imgui.ImVec2(vp.work_pos.x + vp.work_size.x * 0.5, vp.work_pos.y + vp.work_size.y * 0.5),
+            imgui.Cond_.appearing,
+            imgui.ImVec2(0.5, 0.5),
+        )
+        imgui.set_next_window_size(imgui.ImVec2(700, 520), imgui.Cond_.appearing)
+        opened, _ = imgui.begin_popup_modal(
+            "字体设置##imgui_kit_font_modal",
+            True,
+            imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse,
+        )
+        if not opened:
+            return
+
+        imgui.text_wrapped("可独立设置界面字体与等宽数据字体（支持 Windows 已安装字体，自动合并中文与符号回退层，无需重启即时生效）。")
+        imgui.spacing()
+
+        avail = imgui.get_content_region_avail()
+        col_w = (avail.x - 10.0) * 0.5
+        col_h = max(210.0, avail.y - 106.0)
+
+        # Left: UI Font
+        imgui.begin_child("##ui_font_col", imgui.ImVec2(col_w, col_h), imgui.ChildFlags_.borders,
+                          imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse)
+        imgui.text("界面字体 (UI Font)")
+        imgui.align_text_to_frame_padding()
+        imgui.text("字号:")
+        imgui.same_line()
+        imgui.set_next_item_width(-1)
+        _, self._draft_ui_size = imgui.slider_float("##ui_sz", self._draft_ui_size, 11.0, 32.0, "%.0f px")
+        imgui.set_next_item_width(-72)
+        _, self._search_ui = imgui.input_text_with_hint("##search_ui", "搜索字体...", self._search_ui)
+        imgui.same_line()
+        if imgui.button("浏览...##ui_br", imgui.ImVec2(64, 0)):
+            self._file_dialog_target = "ui"
+            self._file_dialog = pfd.open_file("选择界面字体", r"C:\Windows\Fonts", ["Font Files", "*.ttf *.ttc *.otf"])
+        imgui.begin_child("##ui_list", imgui.ImVec2(0, 0), imgui.ChildFlags_.none)
+        q_ui = self._search_ui.strip().lower()
+        for fe in self._catalog:
+            if q_ui and q_ui not in fe.name.lower():
+                continue
+            selected = bool(self._draft_ui_path) and os.path.normcase(fe.path) == os.path.normcase(self._draft_ui_path)
+            if imgui.selectable(f"{fe.name}##u_{fe.path}", selected)[0]:
+                self._draft_ui_path = fe.path
+        imgui.end_child()
+        imgui.end_child()
+
+        imgui.same_line()
+
+        # Right: Monospace Font
+        imgui.begin_child("##mono_font_col", imgui.ImVec2(col_w, col_h), imgui.ChildFlags_.borders,
+                          imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse)
+        imgui.text("等宽字体 (Monospace)")
+        imgui.align_text_to_frame_padding()
+        imgui.text("字号:")
+        imgui.same_line()
+        imgui.set_next_item_width(-1)
+        _, self._draft_mono_size = imgui.slider_float("##mono_sz", self._draft_mono_size, 11.0, 32.0, "%.0f px")
+        imgui.set_next_item_width(-152)
+        _, self._search_mono = imgui.input_text_with_hint("##search_mono", "搜索等宽...", self._search_mono)
+        imgui.same_line()
+        _, self._mono_only = imgui.checkbox("仅等宽", self._mono_only)
+        imgui.same_line()
+        if imgui.button("浏览...##mono_br", imgui.ImVec2(64, 0)):
+            self._file_dialog_target = "mono"
+            self._file_dialog = pfd.open_file("选择等宽字体", r"C:\Windows\Fonts", ["Font Files", "*.ttf *.ttc *.otf"])
+        imgui.begin_child("##mono_list", imgui.ImVec2(0, 0), imgui.ChildFlags_.none)
+        q_m = self._search_mono.strip().lower()
+        for fe in self._catalog:
+            if self._mono_only and not fe.is_mono:
+                continue
+            if q_m and q_m not in fe.name.lower():
+                continue
+            selected = bool(self._draft_mono_path) and os.path.normcase(fe.path) == os.path.normcase(self._draft_mono_path)
+            if imgui.selectable(f"{fe.name}##m_{fe.path}", selected)[0]:
+                self._draft_mono_path = fe.path
+        imgui.end_child()
+        imgui.end_child()
+
+        # Live CJK + ASCII alignment preview strip
+        imgui.spacing()
+        prev_h = max(50.0, imgui.get_text_line_height() * 2.0 + 18.0)
+        imgui.begin_child("##font_prev", imgui.ImVec2(0, prev_h), imgui.ChildFlags_.borders,
+                          imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse)
+        imgui.text("UI 预览: 中文字体与英文混排 12345  ● ▶ ■")
+        with self.use_mono():
+            imgui.text("Mono 预览: 0123456789 ABCDEF | 16.0 FPS | 12.4 KB")
+        imgui.end_child()
+
+        imgui.spacing()
+        if imgui.button("立即应用 (Apply Now)", imgui.ImVec2(170, 0)):
+            self.ui_path = self._draft_ui_path
+            self.ui_size = self._draft_ui_size
+            self.mono_path = self._draft_mono_path
+            self.mono_size = self._draft_mono_size
+            self.request_reload()
+            if on_applied:
+                on_applied()
+            imgui.close_current_popup()
+        imgui.same_line()
+        if imgui.button("恢复默认", imgui.ImVec2(100, 0)):
+            self._draft_ui_path = _first_existing(_DEFAULT_UI_CANDIDATES)
+            self._draft_ui_size = 16.0
+            self._draft_mono_path = _first_existing(_DEFAULT_MONO_CANDIDATES)
+            self._draft_mono_size = 15.0
+        imgui.same_line()
+        if imgui.button("关闭", imgui.ImVec2(80, 0)):
+            imgui.close_current_popup()
+
+        imgui.end_popup()

@@ -1,0 +1,587 @@
+"""DesktopApp: Unified borderless Windows 11 Dear ImGui desktop application shell.
+
+Implements the verified borderless architecture from geekmagic:
+- ``borderless=True`` with ``borderless_movable/resizable/closable=False``
+- Native Win11 rounded corners + shadow (DWMWA_WINDOW_CORNER_PREFERENCE = 2)
+- Non-modal titlebar drag (GetCursorPos + GetWindowRect + SetWindowPos) +
+  double-click maximize/restore
+- Click-only 8-way borderless edge resize (7px margin, cursor hint on hover,
+  resize only while left button held, dynamic 60 FPS boost during drag/resize)
+- Unified integrated topbar: PNG icon + title + custom right slot + global
+  12-theme switcher + Font Settings modal + − / □ / × window controls
+- Deferred theme switch & live font reload in ``pre_new_frame``
+- Persistent settings (theme, fonts, window geometry + app custom config)
+- GIL-free ``asyncio.run(immapp.run_async(rp))`` with dynamic ``fps_idling``
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from typing import Any
+
+from imgui_bundle import hello_imgui, imgui, immapp
+
+from .dialogs import NativeFileDialogManager
+from .fonts import FontManager
+from .gl_texture import GLTexture
+from .settings import AppSettings
+from .theme import ThemePalette, colored_button, get_theme, sync_hello_imgui_theme
+from .widgets import render_theme_picker_popup, trim_label
+from .win32 import (
+    apply_win32_window_icon,
+    destroy_icons,
+    get_screen_cursor_pos,
+    get_virtual_screen_bounds,
+    get_window_rect,
+    is_left_mouse_down,
+    is_window_maximized,
+    minimize_window,
+    set_window_pos,
+    set_window_rect,
+    set_windows_app_id,
+    toggle_maximize_window,
+)
+
+_EDGE_CURSORS = {
+    "tl": imgui.MouseCursor_.resize_nwse,
+    "br": imgui.MouseCursor_.resize_nwse,
+    "tr": imgui.MouseCursor_.resize_nesw,
+    "bl": imgui.MouseCursor_.resize_nesw,
+    "l": imgui.MouseCursor_.resize_ew,
+    "r": imgui.MouseCursor_.resize_ew,
+    "t": imgui.MouseCursor_.resize_ns,
+    "b": imgui.MouseCursor_.resize_ns,
+}
+
+
+class DesktopApp:
+    """Base shell for Dear ImGui desktop applications built with imgui-kit."""
+
+    def __init__(
+        self,
+        *,
+        app_id: str,
+        title: str,
+        window_title: str | None = None,
+        size: tuple[int, int] = (1060, 720),
+        min_size: tuple[int, int] = (680, 480),
+        icon_path: str = "",
+        ico_path: str = "",
+        default_theme: str = "dark",
+        settings_path: str | None = None,
+        settings_defaults: dict[str, Any] | None = None,
+        restore_geometry: bool = True,
+        fps_idle: float = 8.0,
+        fps_max: float = 60.0,
+        ini_filename: str = "",
+        show_theme_button: bool = True,
+        show_font_button: bool = True,
+    ):
+        self.app_id = app_id
+        self.title = title
+        self.window_title = window_title or title
+        self.default_size = (int(size[0]), int(size[1]))
+        self.min_size = (int(min_size[0]), int(min_size[1]))
+        self.icon_path = icon_path
+        self.ico_path = ico_path
+        self.restore_geometry = restore_geometry
+        self.fps_idle = float(fps_idle)
+        self.fps_max = float(fps_max)
+        self.ini_filename = ini_filename
+        self.show_theme_button = show_theme_button
+        self.show_font_button = show_font_button
+
+        # Persistent settings
+        merged_defaults = {"theme": default_theme}
+        if settings_defaults:
+            merged_defaults.update(settings_defaults)
+        self.settings = AppSettings(app_id, path=settings_path, defaults=merged_defaults)
+
+        # Theme & Fonts
+        self.theme: ThemePalette = get_theme(str(self.settings.get("theme", default_theme)), default=default_theme)
+        self._pending_theme: ThemePalette | None = None
+        self.fonts = FontManager(
+            ui_path=str(self.settings.get("ui_font_path", "")),
+            ui_size=float(self.settings.get("ui_font_size", 16.0)),
+            mono_path=str(self.settings.get("mono_font_path", "")),
+            mono_size=float(self.settings.get("mono_font_size", 15.0)),
+        )
+        self.dialogs = NativeFileDialogManager()
+
+        # Runtime state
+        self.runner_params: hello_imgui.RunnerParams | None = None
+        self._hwnd: int = 0
+        self._icon_handles: list[int] = []
+        self._icon_tex: GLTexture | None = None
+        self._hidden: bool = False
+
+        # Non-modal borderless drag & 8-way resize state
+        self._dragging_titlebar: bool = False
+        self._drag_start_mouse: tuple[int, int] = (0, 0)
+        self._drag_start_win: tuple[int, int] = (0, 0)
+        self._resize_edge: str = ""
+        self._resize_start_mouse: tuple[int, int] = (0, 0)
+        self._resize_start_rect: tuple[int, int, int, int] = (0, 0, self.default_size[0], self.default_size[1])
+
+    # ---- Public helpers for subclasses ----
+    def request_theme(self, theme_name: str) -> None:
+        """Queue a safe theme switch executed in ``pre_new_frame``."""
+        self._pending_theme = get_theme(theme_name, default=self.theme.name)
+
+    def save_settings(self) -> None:
+        """Persist theme, fonts, optional window rect, and subclass settings."""
+        self.settings.set("theme", self.theme.name)
+        self.settings.set("ui_font_path", self.fonts.ui_path)
+        self.settings.set("ui_font_size", float(self.fonts.ui_size))
+        self.settings.set("mono_font_path", self.fonts.mono_path)
+        self.settings.set("mono_font_size", float(self.fonts.mono_size))
+        if self._hwnd and not self._hidden and not is_window_maximized(self._hwnd):
+            rect = get_window_rect(self._hwnd)
+            if rect is not None and rect[2] >= self.min_size[0] and rect[3] >= self.min_size[1]:
+                self.settings.set("window_x", rect[0])
+                self.settings.set("window_y", rect[1])
+                self.settings.set("window_w", rect[2])
+                self.settings.set("window_h", rect[3])
+        self.on_settings_save()
+        self.settings.save()
+
+    def request_exit(self) -> None:
+        if self.runner_params is not None:
+            self.runner_params.app_shall_exit = True
+
+    # ---- Subclass hooks ----
+    def on_post_init(self) -> None:
+        pass
+
+    def on_pre_new_frame(self) -> None:
+        pass
+
+    def on_before_exit(self) -> None:
+        pass
+
+    def on_theme_changed(self, theme: ThemePalette) -> None:
+        pass
+
+    def on_fonts_reloaded(self) -> None:
+        pass
+
+    def on_settings_save(self) -> None:
+        pass
+
+    def is_busy(self) -> bool:
+        return False
+
+    def measure_topbar_extra(self) -> float:
+        """Return pixel width needed for custom controls in the topbar right slot."""
+        return 0.0
+
+    def render_topbar_extra(self) -> None:
+        """Render custom controls to the left of the Theme / Font / Window buttons."""
+        pass
+
+    def render_body(self) -> None:
+        """Render main application content below the integrated topbar."""
+        pass
+
+    def render_modals(self) -> None:
+        """Render any additional app-specific popups/modals."""
+        pass
+
+    def get_topbar_title(self) -> str:
+        return self.title
+
+    def get_theme_button_label(self) -> str:
+        return "主题"
+
+    def get_font_button_label(self) -> str:
+        return "字体"
+
+    # ---- Internal lifecycle ----
+    def _apply_icon_and_corners(self) -> None:
+        if self._hidden:
+            return
+        self._hwnd = apply_win32_window_icon(
+            window_title=self.window_title,
+            icon_path=self.icon_path,
+            ico_path=self.ico_path,
+            icon_handles_out=self._icon_handles,
+        )
+
+    def _internal_post_init(self) -> None:
+        self._apply_icon_and_corners()
+        if self.icon_path and os.path.isfile(self.icon_path):
+            try:
+                tex = GLTexture(nearest=False)
+                if tex.update_from_file(self.icon_path):
+                    self._icon_tex = tex
+                else:
+                    tex.destroy()
+            except Exception:
+                self._icon_tex = None
+        self.on_post_init()
+
+    def _internal_pre_new_frame(self) -> None:
+        if not self._hwnd and not self._hidden:
+            self._apply_icon_and_corners()
+
+        if self._pending_theme is not None:
+            self.theme = self._pending_theme
+            self._pending_theme = None
+            if self.runner_params is not None:
+                sync_hello_imgui_theme(self.runner_params, self.theme)
+            self.theme.apply()
+            self.on_theme_changed(self.theme)
+            if not self._hidden:
+                self.save_settings()
+
+        if self.fonts.process_pending_reload():
+            self.on_fonts_reloaded()
+            if not self._hidden:
+                self.save_settings()
+
+        self.fonts.poll_dialog()
+        self.dialogs.poll()
+
+        self.on_pre_new_frame()
+
+        busy = (
+            self._dragging_titlebar
+            or bool(self._resize_edge)
+            or self.fonts.is_dialog_active()
+            or self.dialogs.is_active()
+            or self.is_busy()
+        )
+        if self.runner_params is not None:
+            self.runner_params.fps_idling.enable_idling = not busy
+
+    def _internal_before_exit(self) -> None:
+        try:
+            self.on_before_exit()
+        finally:
+            if not self._hidden:
+                self.save_settings()
+            if self._icon_tex is not None:
+                self._icon_tex.destroy()
+                self._icon_tex = None
+            destroy_icons(self._icon_handles)
+            self._icon_handles.clear()
+
+    def _internal_render_gui(self) -> None:
+        vp = imgui.get_main_viewport()
+        imgui.set_next_window_pos(vp.work_pos)
+        imgui.set_next_window_size(vp.work_size)
+        root_flags = (
+            imgui.WindowFlags_.no_title_bar
+            | imgui.WindowFlags_.no_resize
+            | imgui.WindowFlags_.no_move
+            | imgui.WindowFlags_.no_collapse
+            | imgui.WindowFlags_.no_bring_to_front_on_focus
+            | imgui.WindowFlags_.no_nav_focus
+            | imgui.WindowFlags_.no_scrollbar
+            | imgui.WindowFlags_.no_scroll_with_mouse
+        )
+        imgui.begin("##imgui_kit_root", None, root_flags)
+
+        style = imgui.get_style()
+        frame_h = imgui.get_frame_height()
+        topbar_h = max(40.0, frame_h + style.window_padding.y * 1.4)
+
+        self._render_topbar(topbar_h)
+        imgui.spacing()
+        self.render_body()
+
+        self.fonts.render_modal(on_applied=lambda: (None if self._hidden else self.save_settings()))
+        self.render_modals()
+        self._handle_borderless_edge_resize(vp)
+
+        imgui.end()
+
+    def _render_topbar(self, height: float) -> None:
+        style = imgui.get_style()
+        no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
+        imgui.begin_child("##imgui_kit_topbar", imgui.ImVec2(0, height), imgui.ChildFlags_.borders, no_scroll)
+
+        cur_y = imgui.get_cursor_pos_y()
+        frame_h = imgui.get_frame_height()
+        pad_x = style.frame_padding.x * 2.0
+
+        extra_w = max(0.0, float(self.measure_topbar_extra()))
+        theme_lbl = self.get_theme_button_label()
+        font_lbl = self.get_font_button_label()
+        w_theme = (imgui.calc_text_size(theme_lbl).x + pad_x + 12.0) if self.show_theme_button else 0.0
+        w_font = (imgui.calc_text_size(font_lbl).x + pad_x + 4.0) if self.show_font_button else 0.0
+        w_win_btn = 30.0
+        w_close_btn = 34.0
+        sep_gap = 10.0
+
+        right_items_w = 0.0
+        if extra_w > 0.0:
+            right_items_w += extra_w + style.item_spacing.x
+        if self.show_theme_button:
+            right_items_w += w_theme + style.item_spacing.x
+        if self.show_font_button:
+            right_items_w += w_font + style.item_spacing.x
+        total_r = right_items_w + sep_gap + w_win_btn * 2.0 + w_close_btn + 8.0
+        right_x = imgui.get_window_width() - style.window_padding.x - total_r
+
+        # Full left + middle draggable titlebar region (non-modal SetWindowPos)
+        drag_start_x = imgui.get_cursor_pos_x()
+        drag_w = max(60.0, right_x - drag_start_x - 8.0)
+        p0 = imgui.get_cursor_screen_pos()
+        imgui.invisible_button("##imgui_kit_titlebar_drag", imgui.ImVec2(drag_w, frame_h))
+        if imgui.is_item_hovered() and imgui.is_mouse_double_clicked(imgui.MouseButton_.left):
+            self._dragging_titlebar = False
+            toggle_maximize_window(self._hwnd)
+        elif imgui.is_item_hovered() and imgui.is_mouse_clicked(imgui.MouseButton_.left) and not self._resize_edge:
+            if not is_window_maximized(self._hwnd):
+                rect = get_window_rect(self._hwnd)
+                if rect is not None:
+                    self._dragging_titlebar = True
+                    self._drag_start_mouse = get_screen_cursor_pos()
+                    self._drag_start_win = (rect[0], rect[1])
+
+        if self._dragging_titlebar:
+            if not is_left_mouse_down():
+                self._dragging_titlebar = False
+            else:
+                cx, cy = get_screen_cursor_pos()
+                nx = self._drag_start_win[0] + (cx - self._drag_start_mouse[0])
+                ny = self._drag_start_win[1] + (cy - self._drag_start_mouse[1])
+                set_window_pos(self._hwnd, nx, ny)
+
+        # Draw App Icon + Title inside draggable region
+        dl = imgui.get_window_draw_list()
+        tx = p0.x
+        ico_used = 0.0
+        if self._icon_tex is not None and self._icon_tex.tex_id:
+            ico_sz = min(24.0, height - 10.0)
+            iy = p0.y + max(0.0, (frame_h - ico_sz) * 0.5)
+            dl.add_image(
+                imgui.ImTextureRef(self._icon_tex.tex_id),
+                imgui.ImVec2(tx, iy),
+                imgui.ImVec2(tx + ico_sz, iy + ico_sz),
+            )
+            tx += ico_sz + 8.0
+            ico_used = ico_sz + 8.0
+
+        ty = p0.y + max(0.0, (frame_h - imgui.get_text_line_height()) * 0.5)
+        title_text = trim_label(self.get_topbar_title(), max(40.0, drag_w - ico_used - 4.0))
+        dl.add_text(imgui.ImVec2(tx, ty), imgui.get_color_u32(self.theme.text), title_text)
+
+        # Right-aligned toolbar + window controls
+        if right_x > drag_start_x + 60.0:
+            imgui.same_line(right_x)
+        else:
+            imgui.same_line()
+        imgui.set_cursor_pos_y(cur_y)
+
+        if extra_w > 0.0:
+            self.render_topbar_extra()
+            imgui.same_line()
+            imgui.set_cursor_pos_y(cur_y)
+
+        if self.show_theme_button:
+            if imgui.button(f"{theme_lbl}##imgui_kit_theme_btn", imgui.ImVec2(w_theme, 0)):
+                imgui.open_popup("##imgui_kit_theme_popup")
+            render_theme_picker_popup("##imgui_kit_theme_popup", self.theme, self.request_theme)
+            imgui.same_line()
+            imgui.set_cursor_pos_y(cur_y)
+
+        if self.show_font_button:
+            if imgui.button(f"{font_lbl}##imgui_kit_font_btn", imgui.ImVec2(w_font, 0)):
+                self.fonts.open_modal()
+
+        # Integrated modern window controls: − / □ / ×
+        imgui.same_line(0, sep_gap)
+        imgui.set_cursor_pos_y(cur_y)
+        with colored_button(
+            imgui.ImVec4(0.0, 0.0, 0.0, 0.0),
+            self.theme.btn_neutral_hover,
+            self.theme.btn_neutral_active,
+            self.theme.text,
+        ):
+            if imgui.button("−##imgui_kit_win_min", imgui.ImVec2(w_win_btn, 0)):
+                minimize_window(self._hwnd)
+            imgui.same_line(0, 4.0)
+            max_lbl = "❐##imgui_kit_win_max" if is_window_maximized(self._hwnd) else "□##imgui_kit_win_max"
+            if imgui.button(max_lbl, imgui.ImVec2(w_win_btn, 0)):
+                toggle_maximize_window(self._hwnd)
+
+        imgui.same_line(0, 4.0)
+        with colored_button(
+            imgui.ImVec4(0.0, 0.0, 0.0, 0.0),
+            self.theme.red,
+            self.theme.red_active,
+            self.theme.text,
+        ):
+            if imgui.button("×##imgui_kit_win_close", imgui.ImVec2(w_close_btn, 0)):
+                self.request_exit()
+
+        imgui.end_child()
+
+    def _handle_borderless_edge_resize(self, vp) -> None:
+        if not self._hwnd or self._hidden or is_window_maximized(self._hwnd):
+            self._resize_edge = ""
+            return
+
+        if self._resize_edge:
+            if not is_left_mouse_down():
+                self._resize_edge = ""
+                return
+            imgui.set_mouse_cursor(_EDGE_CURSORS[self._resize_edge])
+            cx, cy = get_screen_cursor_pos()
+            dx = cx - self._resize_start_mouse[0]
+            dy = cy - self._resize_start_mouse[1]
+            sx, sy, sw, sh = self._resize_start_rect
+            nx, ny, nw, nh = sx, sy, sw, sh
+            min_w, min_h = self.min_size
+
+            if "r" in self._resize_edge:
+                nw = max(min_w, sw + dx)
+            if "b" in self._resize_edge:
+                nh = max(min_h, sh + dy)
+            if "l" in self._resize_edge:
+                nw = max(min_w, sw - dx)
+                nx = sx + (sw - nw)
+            if "t" in self._resize_edge:
+                nh = max(min_h, sh - dy)
+                ny = sy + (sh - nh)
+
+            set_window_rect(self._hwnd, nx, ny, nw, nh)
+            return
+
+        if imgui.is_any_item_active() or imgui.is_popup_open("", imgui.PopupFlags_.any_popup_id):
+            return
+
+        mx, my = imgui.get_mouse_pos()
+        x0, y0 = vp.work_pos.x, vp.work_pos.y
+        x1, y1 = x0 + vp.work_size.x, y0 + vp.work_size.y
+        margin = 7.0
+
+        left = (x0 <= mx <= x0 + margin)
+        right = (x1 - margin <= mx <= x1)
+        top = (y0 <= my <= y0 + margin)
+        bottom = (y1 - margin <= my <= y1)
+        if not (left or right or top or bottom):
+            return
+
+        edge = ("t" if top else ("b" if bottom else "")) + ("l" if left else ("r" if right else ""))
+        imgui.set_mouse_cursor(_EDGE_CURSORS[edge])
+        if imgui.is_mouse_clicked(imgui.MouseButton_.left):
+            rect = get_window_rect(self._hwnd)
+            if rect is not None:
+                self._resize_edge = edge
+                self._resize_start_mouse = get_screen_cursor_pos()
+                self._resize_start_rect = rect
+
+    # ---- Runner construction & launch ----
+    def build_runner_params(
+        self,
+        *,
+        hidden: bool = False,
+        smoke_frames: int = 0,
+        force_theme: str | None = None,
+        on_frame=None,
+    ) -> hello_imgui.RunnerParams:
+        self._hidden = hidden
+        if force_theme:
+            self.theme = get_theme(force_theme, default=self.theme.name)
+
+        rp = hello_imgui.RunnerParams()
+        self.runner_params = rp
+
+        rp.app_window_params.window_title = self.window_title
+
+        w, h = self.default_size
+        if self.restore_geometry and not hidden:
+            sw = self.settings.get("window_w")
+            sh = self.settings.get("window_h")
+            if isinstance(sw, (int, float)) and isinstance(sh, (int, float)):
+                if sw >= self.min_size[0] and sh >= self.min_size[1]:
+                    w, h = int(sw), int(sh)
+            sx = self.settings.get("window_x")
+            sy = self.settings.get("window_y")
+            if isinstance(sx, (int, float)) and isinstance(sy, (int, float)):
+                vx, vy, vw, vh = get_virtual_screen_bounds()
+                if (vx - w + 80) <= sx <= (vx + vw - 80) and (vy - 20) <= sy <= (vy + vh - 80):
+                    rp.app_window_params.window_geometry.position_mode = hello_imgui.WindowPositionMode.from_coords
+                    rp.app_window_params.window_geometry.position = (int(sx), int(sy))
+
+        rp.app_window_params.window_geometry.size = (w, h)
+        rp.app_window_params.window_geometry.size_auto = False
+
+        # Strictly verified Win11 borderless config
+        rp.app_window_params.borderless = True
+        rp.app_window_params.borderless_movable = False
+        rp.app_window_params.borderless_resizable = False
+        rp.app_window_params.borderless_closable = False
+        rp.app_window_params.hidden = hidden
+
+        rp.ini_folder_type = hello_imgui.IniFolderType.app_user_config_folder
+        if self.ini_filename:
+            rp.ini_filename = self.ini_filename
+        if hidden:
+            rp.ini_disable = True
+
+        rp.imgui_window_params.default_imgui_window_type = hello_imgui.DefaultImGuiWindowType.no_default_window
+        sync_hello_imgui_theme(rp, self.theme)
+
+        rp.fps_idling.enable_idling = True
+        rp.fps_idling.fps_idle = self.fps_idle
+        rp.fps_idling.time_active_after_last_event = 0.5
+        rp.fps_idling.fps_max = self.fps_max
+
+        frame_counter = [0]
+
+        def _show_gui():
+            if on_frame is not None:
+                on_frame(frame_counter[0], self)
+            self._internal_render_gui()
+            frame_counter[0] += 1
+            if smoke_frames > 0 and frame_counter[0] >= smoke_frames:
+                rp.app_shall_exit = True
+
+        rp.callbacks.load_additional_fonts = self.fonts.load_fonts
+        rp.callbacks.setup_imgui_style = self.theme.apply
+        rp.callbacks.post_init = self._internal_post_init
+        rp.callbacks.pre_new_frame = self._internal_pre_new_frame
+        rp.callbacks.show_gui = _show_gui
+        rp.callbacks.before_exit = self._internal_before_exit
+        return rp
+
+    async def run_async(
+        self,
+        *,
+        hidden: bool = False,
+        smoke_frames: int = 0,
+        force_theme: str | None = None,
+        on_frame=None,
+    ) -> None:
+        if not hidden:
+            set_windows_app_id(self.app_id)
+        rp = self.build_runner_params(
+            hidden=hidden,
+            smoke_frames=smoke_frames,
+            force_theme=force_theme,
+            on_frame=on_frame,
+        )
+        await immapp.run_async(rp)
+
+    def run(
+        self,
+        *,
+        hidden: bool = False,
+        smoke_frames: int = 0,
+        force_theme: str | None = None,
+        on_frame=None,
+    ) -> None:
+        asyncio.run(
+            DesktopApp.run_async(
+                self,
+                hidden=hidden,
+                smoke_frames=smoke_frames,
+                force_theme=force_theme,
+                on_frame=on_frame,
+            )
+        )

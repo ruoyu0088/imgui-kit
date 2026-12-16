@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "imgui-kit"
+version = "0.1.0"
+description = "Shared Dear ImGui (imgui-bundle 1.93+) Windows desktop shell, global theme registry, CJK font manager, and zero-dependency OpenGL texture toolkit."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "imgui-bundle>=1.93",
+]
+
+[tool.setuptools.packages.find]
+include = ["imgui_kit*"]

@@ -1,0 +1,169 @@
+"""Reusable Dear ImGui widgets & helpers shared across workspace apps."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from typing import Callable
+
+from imgui_bundle import imgui
+
+from .theme import ThemePalette, list_themes, u32
+
+
+def trim_label(text: str, max_w: float) -> str:
+    """Truncate ``text`` with an ellipsis so it fits within ``max_w`` pixels."""
+    if max_w <= 4.0 or imgui.calc_text_size(text).x <= max_w:
+        return text
+    lo, hi = 1, len(text)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if imgui.calc_text_size(text[:mid] + "…").x <= max_w:
+            lo = mid
+        else:
+            hi = mid - 1
+    return text[:lo] + "…"
+
+
+def center_next_modal(size: tuple[float, float] | None = None) -> None:
+    """Center the next appearing popup/modal in the main viewport."""
+    vp = imgui.get_main_viewport()
+    imgui.set_next_window_pos(
+        imgui.ImVec2(vp.work_pos.x + vp.work_size.x * 0.5, vp.work_pos.y + vp.work_size.y * 0.5),
+        imgui.Cond_.appearing,
+        imgui.ImVec2(0.5, 0.5),
+    )
+    if size is not None:
+        imgui.set_next_window_size(imgui.ImVec2(float(size[0]), float(size[1])), imgui.Cond_.appearing)
+
+
+def tooltip(text: str) -> None:
+    """Show a wrapped tooltip if the previous item is hovered."""
+    if text and imgui.is_item_hovered(imgui.HoveredFlags_.delay_short):
+        imgui.begin_tooltip()
+        imgui.push_text_wrap_pos(360.0)
+        imgui.text_unformatted(text)
+        imgui.pop_text_wrap_pos()
+        imgui.end_tooltip()
+
+
+def copy_text(text: str) -> None:
+    imgui.set_clipboard_text(text)
+
+
+def open_in_explorer(path: str) -> None:
+    if not path:
+        return
+    try:
+        if sys.platform == "win32":
+            os.startfile(path)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", path])
+        else:
+            subprocess.Popen(["xdg-open", path])
+    except Exception:
+        pass
+
+
+def int_stepper(
+    label_id: str,
+    value: int,
+    min_val: int,
+    max_val: int,
+    step: int = 1,
+    fast_step: int = 10,
+    width: float = 110.0,
+) -> tuple[bool, int]:
+    """Keyboard-friendly integer stepper with Up/Down/Left/Right + Shift fast step."""
+    imgui.set_next_item_width(width)
+    changed, new_val = imgui.input_int(label_id, int(value), step, fast_step)
+    active = imgui.is_item_active()
+    hovered = imgui.is_item_hovered()
+
+    if active or hovered:
+        io = imgui.get_io()
+        delta = 0
+        s = fast_step if io.key_shift else step
+        if imgui.is_key_pressed(imgui.Key.up_arrow, True):
+            delta += s
+        elif imgui.is_key_pressed(imgui.Key.down_arrow, True):
+            delta -= s
+        elif hovered and not active and io.mouse_wheel != 0.0:
+            delta += s if io.mouse_wheel > 0 else -s
+        if delta != 0:
+            new_val = int(value) + delta
+            changed = True
+
+    clamped = max(int(min_val), min(int(max_val), int(new_val)))
+    if clamped != int(value):
+        changed = True
+    return changed, clamped
+
+
+def render_theme_picker_popup(
+    popup_id: str,
+    current_theme: ThemePalette,
+    on_select: Callable[[str], None],
+) -> None:
+    """Render a sleek grouped popup with live color swatches for all registered themes."""
+    if not imgui.begin_popup(popup_id):
+        return
+
+    themes = list_themes()
+    dark_themes = [t for t in themes if t.is_dark]
+    light_themes = [t for t in themes if not t.is_dark]
+
+    def _draw_group(title: str, items: list[ThemePalette]) -> None:
+        imgui.text_colored(current_theme.text_muted, title)
+        imgui.separator()
+        dl = imgui.get_window_draw_list()
+        row_h = max(24.0, imgui.get_text_line_height() + 8.0)
+        for t in items:
+            selected = t.name == current_theme.name
+            p0 = imgui.get_cursor_screen_pos()
+            # Reserve left swatch strip + selectable label
+            clicked = imgui.selectable(f"       {t.display_name}##thm_{t.name}", selected, 0, imgui.ImVec2(248.0, row_h))[0]
+            # Draw 3 color swatch dots: window_bg, card_bg, accent
+            cy = p0.y + row_h * 0.5
+            r = 5.5
+            for idx, col in enumerate((t.window_bg, t.card_bg, t.accent)):
+                cx = p0.x + 9.0 + idx * 12.0
+                dl.add_circle_filled(imgui.ImVec2(cx, cy), r, u32(col), 12)
+                dl.add_circle(imgui.ImVec2(cx, cy), r, u32(current_theme.border), 12, 1.0)
+            if clicked and not selected:
+                on_select(t.name)
+                imgui.close_current_popup()
+
+    _draw_group("暗色主题 (Dark)", dark_themes)
+    imgui.spacing()
+    _draw_group("亮色主题 (Light)", light_themes)
+    imgui.end_popup()
+
+
+def draw_editor_line_highlight(editor, theme: ThemePalette) -> None:
+    """Draw a full-width translucent current-line band behind an imgui_color_text_edit.TextEditor."""
+    try:
+        cursor = editor.get_main_cursor_position()
+        line_pos = editor.doc_pos2_screen_pos(cursor)
+        line_h = editor.get_line_height()
+        win_pos = imgui.get_window_pos()
+        win_w = imgui.get_window_width()
+        dl = imgui.get_window_draw_list()
+        p0 = imgui.ImVec2(win_pos.x, line_pos.y)
+        p1 = imgui.ImVec2(win_pos.x + win_w, line_pos.y + line_h)
+        dl.add_rect_filled(p0, p1, u32(theme.editor_line_fill))
+        dl.add_line(
+            imgui.ImVec2(p0.x, p0.y),
+            imgui.ImVec2(p1.x, p0.y),
+            u32(theme.editor_line_edge),
+            1.0,
+        )
+        dl.add_line(
+            imgui.ImVec2(p0.x, p1.y),
+            imgui.ImVec2(p1.x, p1.y),
+            u32(theme.editor_line_edge),
+            1.0,
+        )
+    except Exception:
+        pass
