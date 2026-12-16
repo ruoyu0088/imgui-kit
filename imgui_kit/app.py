@@ -26,8 +26,8 @@ from .dialogs import NativeFileDialogManager
 from .fonts import FontManager
 from .gl_texture import GLTexture
 from .settings import AppSettings
-from .theme import ThemePalette, colored_button, get_theme, sync_hello_imgui_theme
-from .widgets import render_theme_picker_popup, trim_label
+from .theme import ThemePalette, colored_button, get_theme, sync_hello_imgui_theme, u32
+from .widgets import render_theme_picker_popup, tooltip, trim_label
 from .win32 import (
     apply_win32_window_icon,
     destroy_icons,
@@ -115,6 +115,7 @@ class DesktopApp:
         self._icon_handles: list[int] = []
         self._icon_tex: GLTexture | None = None
         self._hidden: bool = False
+        self._open_theme_popup: bool = False
 
         # Non-modal borderless drag & 8-way resize state
         self._dragging_titlebar: bool = False
@@ -128,6 +129,10 @@ class DesktopApp:
     def request_theme(self, theme_name: str) -> None:
         """Queue a safe theme switch executed in ``pre_new_frame``."""
         self._pending_theme = get_theme(theme_name, default=self.theme.name)
+
+    def open_theme_popup(self) -> None:
+        """Open the topbar theme picker popup on the next frame."""
+        self._open_theme_popup = True
 
     def save_settings(self) -> None:
         """Persist theme, fonts, optional window rect, and subclass settings."""
@@ -304,25 +309,24 @@ class DesktopApp:
 
         cur_y = imgui.get_cursor_pos_y()
         frame_h = imgui.get_frame_height()
-        pad_x = style.frame_padding.x * 2.0
 
         extra_w = max(0.0, float(self.measure_topbar_extra()))
-        theme_lbl = self.get_theme_button_label()
-        font_lbl = self.get_font_button_label()
-        w_theme = (imgui.calc_text_size(theme_lbl).x + pad_x + 12.0) if self.show_theme_button else 0.0
-        w_font = (imgui.calc_text_size(font_lbl).x + pad_x + 4.0) if self.show_font_button else 0.0
-        w_win_btn = 30.0
-        w_close_btn = 34.0
+        icon_btn_w = max(32.0, frame_h + 6.0)
+        w_theme = icon_btn_w if self.show_theme_button else 0.0
+        w_font = icon_btn_w if self.show_font_button else 0.0
+        w_win_btn = 36.0
+        w_close_btn = 40.0
+        win_gap = 2.0
         sep_gap = 10.0
 
         right_items_w = 0.0
         if extra_w > 0.0:
             right_items_w += extra_w + style.item_spacing.x
         if self.show_theme_button:
-            right_items_w += w_theme + style.item_spacing.x
+            right_items_w += w_theme + 6.0
         if self.show_font_button:
-            right_items_w += w_font + style.item_spacing.x
-        total_r = right_items_w + sep_gap + w_win_btn * 2.0 + w_close_btn + 8.0
+            right_items_w += w_font
+        total_r = right_items_w + sep_gap + w_win_btn * 2.0 + w_close_btn + win_gap * 2.0
         right_x = imgui.get_window_width() - style.window_padding.x - total_r
 
         # Full left + middle draggable titlebar region (non-modal SetWindowPos)
@@ -367,7 +371,7 @@ class DesktopApp:
 
         ty = p0.y + max(0.0, (frame_h - imgui.get_text_line_height()) * 0.5)
         title_text = trim_label(self.get_topbar_title(), max(40.0, drag_w - ico_used - 4.0))
-        dl.add_text(imgui.ImVec2(tx, ty), imgui.get_color_u32(self.theme.text), title_text)
+        dl.add_text(imgui.ImVec2(tx, ty), u32(self.theme.text), title_text)
 
         # Right-aligned toolbar + window controls
         if right_x > drag_start_x + 60.0:
@@ -381,42 +385,136 @@ class DesktopApp:
             imgui.same_line()
             imgui.set_cursor_pos_y(cur_y)
 
+        # Compact icon button: Theme palette picker
         if self.show_theme_button:
-            if imgui.button(f"{theme_lbl}##imgui_kit_theme_btn", imgui.ImVec2(w_theme, 0)):
+            bp0 = imgui.get_cursor_screen_pos()
+            if imgui.button("##imgui_kit_theme_btn", imgui.ImVec2(w_theme, frame_h)) or self._open_theme_popup:
+                self._open_theme_popup = False
                 imgui.open_popup("##imgui_kit_theme_popup")
+            tooltip(f"切换主题（当前：{self.theme.display_name}）")
+            # Draw crisp painter's palette / theme icon
+            cx = bp0.x + w_theme * 0.5
+            cy = bp0.y + frame_h * 0.5
+            r = min(w_theme, frame_h) * 0.30
+            dl.add_circle(imgui.ImVec2(cx, cy), r, u32(self.theme.text), 20, 1.5)
+            dl.add_circle_filled(imgui.ImVec2(cx - r * 0.38, cy - r * 0.25), 2.1, u32(self.theme.accent), 10)
+            dl.add_circle_filled(imgui.ImVec2(cx + r * 0.35, cy - r * 0.28), 2.1, u32(self.theme.green), 10)
+            dl.add_circle_filled(imgui.ImVec2(cx - r * 0.32, cy + r * 0.38), 2.1, u32(self.theme.amber), 10)
+            dl.add_circle_filled(imgui.ImVec2(cx + r * 0.34, cy + r * 0.32), 2.3, u32(self.theme.card_bg), 10)
+            dl.add_circle(imgui.ImVec2(cx + r * 0.34, cy + r * 0.32), 2.3, u32(self.theme.text), 10, 1.0)
+            imgui.set_next_window_pos(
+                imgui.ImVec2(bp0.x + w_theme, bp0.y + frame_h + 4.0),
+                imgui.Cond_.appearing,
+                imgui.ImVec2(1.0, 0.0),
+            )
             render_theme_picker_popup("##imgui_kit_theme_popup", self.theme, self.request_theme)
-            imgui.same_line()
-            imgui.set_cursor_pos_y(cur_y)
+            if self.show_font_button:
+                imgui.same_line(0, 6.0)
+                imgui.set_cursor_pos_y(cur_y)
 
+        # Compact icon button: Font settings
         if self.show_font_button:
-            if imgui.button(f"{font_lbl}##imgui_kit_font_btn", imgui.ImVec2(w_font, 0)):
+            fp0 = imgui.get_cursor_screen_pos()
+            if imgui.button("##imgui_kit_font_btn", imgui.ImVec2(w_font, frame_h)):
                 self.fonts.open_modal()
+            tooltip("字体与字号设置")
+            # Draw crisp "Aa" typography icon centered inside button
+            aa = "Aa"
+            aa_sz = imgui.calc_text_size(aa)
+            dl.add_text(
+                imgui.ImVec2(fp0.x + (w_font - aa_sz.x) * 0.5, fp0.y + (frame_h - aa_sz.y) * 0.5 - 1.0),
+                u32(self.theme.text),
+                aa,
+            )
+            bar_y = fp0.y + frame_h - 4.5
+            dl.add_line(
+                imgui.ImVec2(fp0.x + 7.0, bar_y),
+                imgui.ImVec2(fp0.x + w_font - 7.0, bar_y),
+                u32(self.theme.accent),
+                1.6,
+            )
 
-        # Integrated modern window controls: − / □ / ×
+        # Integrated modern Win11-style vector window controls: Minimize, Maximize/Restore, Close
         imgui.same_line(0, sep_gap)
         imgui.set_cursor_pos_y(cur_y)
+        text_u32 = u32(self.theme.text)
+        imgui.push_style_var(imgui.StyleVar_.frame_border_size, 0.0)
         with colored_button(
             imgui.ImVec4(0.0, 0.0, 0.0, 0.0),
             self.theme.btn_neutral_hover,
             self.theme.btn_neutral_active,
             self.theme.text,
         ):
-            if imgui.button("−##imgui_kit_win_min", imgui.ImVec2(w_win_btn, 0)):
+            # Minimize button
+            mp0 = imgui.get_cursor_screen_pos()
+            if imgui.button("##imgui_kit_win_min", imgui.ImVec2(w_win_btn, frame_h)):
                 minimize_window(self._hwnd)
-            imgui.same_line(0, 4.0)
-            max_lbl = "❐##imgui_kit_win_max" if is_window_maximized(self._hwnd) else "□##imgui_kit_win_max"
-            if imgui.button(max_lbl, imgui.ImVec2(w_win_btn, 0)):
-                toggle_maximize_window(self._hwnd)
+            tooltip("最小化")
+            mcx = mp0.x + w_win_btn * 0.5
+            mcy = mp0.y + frame_h * 0.5
+            dl.add_line(imgui.ImVec2(mcx - 6.0, mcy + 0.5), imgui.ImVec2(mcx + 6.0, mcy + 0.5), text_u32, 1.5)
 
-        imgui.same_line(0, 4.0)
+            imgui.same_line(0, win_gap)
+            imgui.set_cursor_pos_y(cur_y)
+
+            # Maximize / Restore button
+            xp0 = imgui.get_cursor_screen_pos()
+            maximized = is_window_maximized(self._hwnd)
+            if imgui.button("##imgui_kit_win_max", imgui.ImVec2(w_win_btn, frame_h)):
+                toggle_maximize_window(self._hwnd)
+            tooltip("还原" if maximized else "最大化")
+            xcx = xp0.x + w_win_btn * 0.5
+            xcy = xp0.y + frame_h * 0.5
+            if maximized:
+                # Overlapping restore squares
+                dl.add_rect(
+                    imgui.ImVec2(xcx - 3.0, xcy - 5.5),
+                    imgui.ImVec2(xcx + 5.5, xcy + 3.0),
+                    text_u32,
+                    1.0,
+                    1.4,
+                )
+                dl.add_rect_filled(
+                    imgui.ImVec2(xcx - 5.5, xcy - 3.0),
+                    imgui.ImVec2(xcx + 3.0, xcy + 5.5),
+                    u32(self.theme.card_bg),
+                    1.0,
+                )
+                dl.add_rect(
+                    imgui.ImVec2(xcx - 5.5, xcy - 3.0),
+                    imgui.ImVec2(xcx + 3.0, xcy + 5.5),
+                    text_u32,
+                    1.0,
+                    1.4,
+                )
+            else:
+                dl.add_rect(
+                    imgui.ImVec2(xcx - 5.5, xcy - 5.5),
+                    imgui.ImVec2(xcx + 5.5, xcy + 5.5),
+                    text_u32,
+                    1.2,
+                    1.5,
+                )
+
+        imgui.same_line(0, win_gap)
+        imgui.set_cursor_pos_y(cur_y)
         with colored_button(
             imgui.ImVec4(0.0, 0.0, 0.0, 0.0),
             self.theme.red,
             self.theme.red_active,
             self.theme.text,
         ):
-            if imgui.button("×##imgui_kit_win_close", imgui.ImVec2(w_close_btn, 0)):
+            cp0 = imgui.get_cursor_screen_pos()
+            if imgui.button("##imgui_kit_win_close", imgui.ImVec2(w_close_btn, frame_h)):
                 self.request_exit()
+            close_hovered = imgui.is_item_hovered() or imgui.is_item_active()
+            tooltip("关闭")
+            ccx = cp0.x + w_close_btn * 0.5
+            ccy = cp0.y + frame_h * 0.5
+            close_col = u32(self.theme.text_on_danger) if close_hovered else text_u32
+            dl.add_line(imgui.ImVec2(ccx - 5.5, ccy - 5.5), imgui.ImVec2(ccx + 5.5, ccy + 5.5), close_col, 1.6)
+            dl.add_line(imgui.ImVec2(ccx + 5.5, ccy - 5.5), imgui.ImVec2(ccx - 5.5, ccy + 5.5), close_col, 1.6)
+        imgui.pop_style_var()
 
         imgui.end_child()
 

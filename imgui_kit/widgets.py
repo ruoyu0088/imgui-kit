@@ -106,7 +106,7 @@ def render_theme_picker_popup(
     current_theme: ThemePalette,
     on_select: Callable[[str], None],
 ) -> None:
-    """Render a sleek grouped popup with live color swatches for all registered themes."""
+    """Render a sleek grouped popup with pixel-aligned color swatches for all registered themes."""
     if not imgui.begin_popup(popup_id):
         return
 
@@ -114,23 +114,42 @@ def render_theme_picker_popup(
     dark_themes = [t for t in themes if t.is_dark]
     light_themes = [t for t in themes if not t.is_dark]
 
+    text_h = imgui.get_text_line_height()
+    row_h = max(26.0, text_h + 10.0)
+    dot_r = 5.0
+    dot_x0 = 12.0
+    dot_step = 13.0
+    text_offset_x = dot_x0 + dot_step * 2.0 + dot_r + 12.0  # guaranteed clear gap after 3rd dot
+    max_lbl_w = max((imgui.calc_text_size(t.display_name).x for t in themes), default=180.0)
+    row_w = max(260.0, text_offset_x + max_lbl_w + 28.0)
+
     def _draw_group(title: str, items: list[ThemePalette]) -> None:
         imgui.text_colored(current_theme.text_muted, title)
         imgui.separator()
         dl = imgui.get_window_draw_list()
-        row_h = max(24.0, imgui.get_text_line_height() + 8.0)
+        border_u32 = u32(current_theme.border)
+        text_u32 = u32(current_theme.text)
+        accent_u32 = u32(current_theme.accent)
         for t in items:
             selected = t.name == current_theme.name
             p0 = imgui.get_cursor_screen_pos()
-            # Reserve left swatch strip + selectable label
-            clicked = imgui.selectable(f"       {t.display_name}##thm_{t.name}", selected, 0, imgui.ImVec2(248.0, row_h))[0]
-            # Draw 3 color swatch dots: window_bg, card_bg, accent
+            clicked = imgui.selectable(f"##thm_{t.name}", selected, 0, imgui.ImVec2(row_w, row_h))[0]
+
             cy = p0.y + row_h * 0.5
-            r = 5.5
             for idx, col in enumerate((t.window_bg, t.card_bg, t.accent)):
-                cx = p0.x + 9.0 + idx * 12.0
-                dl.add_circle_filled(imgui.ImVec2(cx, cy), r, u32(col), 12)
-                dl.add_circle(imgui.ImVec2(cx, cy), r, u32(current_theme.border), 12, 1.0)
+                cx = p0.x + dot_x0 + idx * dot_step
+                dl.add_circle_filled(imgui.ImVec2(cx, cy), dot_r, u32(col), 16)
+                dl.add_circle(imgui.ImVec2(cx, cy), dot_r, border_u32, 16, 1.0)
+
+            ty = p0.y + (row_h - text_h) * 0.5
+            dl.add_text(imgui.ImVec2(p0.x + text_offset_x, ty), text_u32, t.display_name)
+
+            if selected:
+                # Crisp vector checkmark on the right
+                kx = p0.x + row_w - 16.0
+                dl.add_line(imgui.ImVec2(kx - 4.0, cy), imgui.ImVec2(kx - 1.0, cy + 3.5), accent_u32, 1.8)
+                dl.add_line(imgui.ImVec2(kx - 1.0, cy + 3.5), imgui.ImVec2(kx + 5.0, cy - 4.0), accent_u32, 1.8)
+
             if clicked and not selected:
                 on_select(t.name)
                 imgui.close_current_popup()
