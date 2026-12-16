@@ -407,3 +407,324 @@ def get_virtual_screen_bounds() -> tuple[int, int, int, int]:
         return vx, vy, vw, vh
     except Exception:
         return 0, 0, 1920, 1080
+
+
+# ---------------------------------------------------------------------------
+# Chrome / VS Code-style Native Win32 Frameless Window Subclass
+# ---------------------------------------------------------------------------
+_GWL_STYLE = -16
+_GWLP_WNDPROC = -4
+_WS_POPUP = 0x80000000
+_WS_CAPTION = 0x00C00000
+_WS_SYSMENU = 0x00080000
+_WS_THICKFRAME = 0x00040000
+_WS_MINIMIZEBOX = 0x00020000
+_WS_MAXIMIZEBOX = 0x00010000
+_SWP_NOMOVE = 0x0002
+_SWP_FRAMECHANGED = 0x0020
+
+_WM_GETMINMAXINFO = 0x0024
+_WM_NCDESTROY = 0x0082
+_WM_NCCALCSIZE = 0x0083
+_WM_NCHITTEST = 0x0084
+
+_HTCLIENT = 1
+_HTCAPTION = 2
+_HTLEFT = 10
+_HTRIGHT = 11
+_HTTOP = 12
+_HTTOPLEFT = 13
+_HTTOPRIGHT = 14
+_HTBOTTOM = 15
+_HTBOTTOMLEFT = 16
+_HTBOTTOMRIGHT = 17
+
+_SM_CXSIZEFRAME = 32
+_SM_CYSIZEFRAME = 33
+_SM_CXPADDEDBORDER = 92
+_DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+
+_WNDPROC_T = (
+    ctypes.WINFUNCTYPE(
+        ctypes.c_ssize_t,
+        wintypes.HWND,
+        wintypes.UINT,
+        ctypes.c_size_t,
+        ctypes.c_ssize_t,
+    )
+    if _IS_WIN
+    else None
+)
+
+
+class _MARGINS(ctypes.Structure):
+    _fields_ = [
+        ("cxLeftWidth", ctypes.c_int),
+        ("cxRightWidth", ctypes.c_int),
+        ("cyTopHeight", ctypes.c_int),
+        ("cyBottomHeight", ctypes.c_int),
+    ]
+
+
+class _NCCALCSIZE_PARAMS(ctypes.Structure):
+    _fields_ = [
+        ("rgrc", wintypes.RECT * 3),
+        ("lppos", ctypes.c_void_p),
+    ]
+
+
+class _MINMAXINFO(ctypes.Structure):
+    _fields_ = [
+        ("ptReserved", wintypes.POINT),
+        ("ptMaxSize", wintypes.POINT),
+        ("ptMaxPosition", wintypes.POINT),
+        ("ptMinTrackSize", wintypes.POINT),
+        ("ptMaxTrackSize", wintypes.POINT),
+    ]
+
+
+def apply_win11_dark_mode_border(hwnd: int, is_dark: bool) -> None:
+    """Sync Windows 11 DWM immersive dark mode attribute so the 1px window border matches theme."""
+    if not _IS_WIN or not hwnd:
+        return
+    try:
+        dwmapi = ctypes.windll.dwmapi
+        val = ctypes.c_int(1 if is_dark else 0)
+        dwmapi.DwmSetWindowAttribute(
+            wintypes.HWND(hwnd),
+            wintypes.DWORD(_DWMWA_USE_IMMERSIVE_DARK_MODE),
+            ctypes.byref(val),
+            ctypes.sizeof(val),
+        )
+    except Exception:
+        pass
+
+
+class NativeFramelessWindow:
+    """Chrome / VS Code-style native Win32 borderless window subclass.
+
+    Upgrades a GLFW ``WS_POPUP`` borderless HWND to a standard overlapped frame
+    (``WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_SYSMENU``)
+    while stripping the standard Win32 titlebar via ``WM_NCCALCSIZE`` and routing
+    custom titlebar drag zones & 8-way resize borders via ``WM_NCHITTEST``.
+
+    Benefits:
+    - Full native Windows Aero Snap (``Win+Up/Down/Left/Right``, drag-to-edge dock,
+      drag-to-top maximize, tear-off unmaximize, ``Win+Z`` Snap Layouts).
+    - Native double-click maximize/restore and taskbar animations.
+    - Native 8-way border resizing with OS cursors and ``WM_GETMINMAXINFO`` min size.
+    - Zero GLFW/ImGui mouse-stuck bugs because ``WM_NCHITTEST`` intercepts drags
+      before ``WM_LBUTTONDOWN`` ever reaches GLFW.
+    """
+
+    def __init__(self, min_size: tuple[int, int] = (680, 480), resize_margin: int = 7) -> None:
+        self.hwnd: int = 0
+        self.min_size: tuple[int, int] = (int(min_size[0]), int(min_size[1]))
+        self.resize_margin: int = int(resize_margin)
+        self.caption_rects: list[tuple[float, float, float, float]] = []
+        self._vp_size: tuple[float, float] = (0.0, 0.0)
+        self._orig_wndproc: int = 0
+        self._wndproc_cb = None
+        self._installed: bool = False
+
+    @property
+    def active(self) -> bool:
+        return self._installed and bool(self.hwnd)
+
+    def update_caption_rects(
+        self,
+        rects: list[tuple[float, float, float, float]],
+        vp_size: tuple[float, float],
+    ) -> None:
+        """Update draggable titlebar rectangles (in ImGui viewport coordinates) each frame."""
+        self.caption_rects = rects
+        self._vp_size = (float(vp_size[0]), float(vp_size[1]))
+
+    def install(self, hwnd: int, is_dark: bool = True) -> bool:
+        if not _IS_WIN or not hwnd or self._installed:
+            return self._installed
+        try:
+            user32 = ctypes.windll.user32
+            dwmapi = ctypes.windll.dwmapi
+
+            get_wl = getattr(user32, "GetWindowLongPtrW", None) or user32.GetWindowLongW
+            set_wl = getattr(user32, "SetWindowLongPtrW", None) or user32.SetWindowLongW
+            get_wl.argtypes = [wintypes.HWND, ctypes.c_int]
+            get_wl.restype = ctypes.c_ssize_t
+            set_wl.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+            set_wl.restype = ctypes.c_ssize_t
+            user32.CallWindowProcW.argtypes = [
+                ctypes.c_void_p,
+                wintypes.HWND,
+                wintypes.UINT,
+                ctypes.c_size_t,
+                ctypes.c_ssize_t,
+            ]
+            user32.CallWindowProcW.restype = ctypes.c_ssize_t
+
+            self.hwnd = int(hwnd)
+
+            # 1. Install WndProc subclass BEFORE changing style so WM_NCCALCSIZE is caught immediately
+            self._wndproc_cb = _WNDPROC_T(self._wndproc)
+            cb_addr = ctypes.cast(self._wndproc_cb, ctypes.c_void_p).value
+            orig = int(set_wl(wintypes.HWND(hwnd), _GWLP_WNDPROC, cb_addr))
+            if not orig:
+                self._wndproc_cb = None
+                self.hwnd = 0
+                return False
+            self._orig_wndproc = orig
+            self._installed = True
+
+            # 2. Switch from WS_POPUP to overlapped frame supporting Aero Snap & Win+Up/Down/Left/Right
+            style = int(get_wl(wintypes.HWND(hwnd), _GWL_STYLE))
+            new_style = (
+                (style & ~_WS_POPUP)
+                | _WS_CAPTION
+                | _WS_THICKFRAME
+                | _WS_MAXIMIZEBOX
+                | _WS_MINIMIZEBOX
+                | _WS_SYSMENU
+            )
+            set_wl(wintypes.HWND(hwnd), _GWL_STYLE, new_style)
+
+            # 3. Preserve DWM drop shadow + Win11 rounded corners + theme-matched border
+            margins = _MARGINS(0, 0, 1, 0)
+            try:
+                dwmapi.DwmExtendFrameIntoClientArea(wintypes.HWND(hwnd), ctypes.byref(margins))
+            except Exception:
+                pass
+            apply_win11_rounded_corners(hwnd)
+            apply_win11_dark_mode_border(hwnd, is_dark)
+
+            # 4. Force Windows to re-run WM_NCCALCSIZE and apply the new frame
+            user32.SetWindowPos(
+                wintypes.HWND(hwnd),
+                None,
+                0,
+                0,
+                0,
+                0,
+                _SWP_FRAMECHANGED | _SWP_NOMOVE | _SWP_NOSIZE | _SWP_NOZORDER | _SWP_NOACTIVATE,
+            )
+            return True
+        except Exception:
+            self.uninstall()
+            return False
+
+    def uninstall(self) -> None:
+        if not _IS_WIN or not self._installed:
+            self._installed = False
+            self._wndproc_cb = None
+            return
+        try:
+            if self.hwnd and self._orig_wndproc:
+                user32 = ctypes.windll.user32
+                set_wl = getattr(user32, "SetWindowLongPtrW", None) or user32.SetWindowLongW
+                set_wl.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+                set_wl.restype = ctypes.c_ssize_t
+                set_wl(wintypes.HWND(self.hwnd), _GWLP_WNDPROC, self._orig_wndproc)
+        except Exception:
+            pass
+        self._installed = False
+        self._orig_wndproc = 0
+        self._wndproc_cb = None
+        self.hwnd = 0
+
+    def _frame_thickness(self, hwnd: int) -> tuple[int, int]:
+        user32 = ctypes.windll.user32
+        get_dpi = getattr(user32, "GetDpiForWindow", None)
+        get_sm_dpi = getattr(user32, "GetSystemMetricsForDpi", None)
+        if get_dpi is not None and get_sm_dpi is not None:
+            try:
+                dpi = int(get_dpi(wintypes.HWND(hwnd))) or 96
+                pad = int(get_sm_dpi(_SM_CXPADDEDBORDER, dpi))
+                fx = int(get_sm_dpi(_SM_CXSIZEFRAME, dpi)) + pad
+                fy = int(get_sm_dpi(_SM_CYSIZEFRAME, dpi)) + pad
+                return fx, fy
+            except Exception:
+                pass
+        pad = int(user32.GetSystemMetrics(_SM_CXPADDEDBORDER))
+        fx = int(user32.GetSystemMetrics(_SM_CXSIZEFRAME)) + pad
+        fy = int(user32.GetSystemMetrics(_SM_CYSIZEFRAME)) + pad
+        return fx, fy
+
+    def _wndproc(self, hwnd: int, msg: int, wparam: int, lparam: int) -> int:
+        user32 = ctypes.windll.user32
+        orig = self._orig_wndproc
+        try:
+            if msg == _WM_NCDESTROY:
+                self.uninstall()
+                if orig:
+                    return int(user32.CallWindowProcW(ctypes.c_void_p(orig), hwnd, msg, wparam, lparam))
+                return 0
+
+            if msg == _WM_NCCALCSIZE:
+                if wparam and lparam:
+                    if user32.IsZoomed(hwnd):
+                        params = ctypes.cast(lparam, ctypes.POINTER(_NCCALCSIZE_PARAMS)).contents
+                        fx, fy = self._frame_thickness(hwnd)
+                        params.rgrc[0].left += fx
+                        params.rgrc[0].right -= fx
+                        params.rgrc[0].top += fy
+                        params.rgrc[0].bottom -= fy
+                return 0
+
+            if msg == _WM_GETMINMAXINFO and lparam:
+                ret = int(user32.CallWindowProcW(ctypes.c_void_p(orig), hwnd, msg, wparam, lparam)) if orig else 0
+                mmi = ctypes.cast(lparam, ctypes.POINTER(_MINMAXINFO)).contents
+                mmi.ptMinTrackSize.x = max(mmi.ptMinTrackSize.x, self.min_size[0])
+                mmi.ptMinTrackSize.y = max(mmi.ptMinTrackSize.y, self.min_size[1])
+                return ret
+
+            if msg == _WM_NCHITTEST:
+                sx = ctypes.c_short(lparam & 0xFFFF).value
+                sy = ctypes.c_short((lparam >> 16) & 0xFFFF).value
+                rc = wintypes.RECT()
+                if user32.GetWindowRect(hwnd, ctypes.byref(rc)):
+                    maximized = bool(user32.IsZoomed(hwnd))
+                    if not maximized:
+                        m = self.resize_margin
+                        on_l = sx < rc.left + m
+                        on_r = sx >= rc.right - m
+                        on_t = sy < rc.top + m
+                        on_b = sy >= rc.bottom - m
+                        if on_t and on_l:
+                            return _HTTOPLEFT
+                        if on_t and on_r:
+                            return _HTTOPRIGHT
+                        if on_b and on_l:
+                            return _HTBOTTOMLEFT
+                        if on_b and on_r:
+                            return _HTBOTTOMRIGHT
+                        if on_l:
+                            return _HTLEFT
+                        if on_r:
+                            return _HTRIGHT
+                        if on_t:
+                            return _HTTOP
+                        if on_b:
+                            return _HTBOTTOM
+
+                    # Map screen coords to client coords (and viewport coords if DPI-scaled)
+                    if self.caption_rects:
+                        pt = wintypes.POINT(sx, sy)
+                        if user32.ScreenToClient(hwnd, ctypes.byref(pt)):
+                            cx, cy = float(pt.x), float(pt.y)
+                            crc = wintypes.RECT()
+                            vp_w, vp_h = self._vp_size
+                            if vp_w > 0.0 and vp_h > 0.0 and user32.GetClientRect(hwnd, ctypes.byref(crc)):
+                                cw = float(crc.right - crc.left)
+                                ch = float(crc.bottom - crc.top)
+                                if cw > 0.0 and ch > 0.0:
+                                    cx = cx * (vp_w / cw)
+                                    cy = cy * (vp_h / ch)
+                            for x0, y0, x1, y1 in self.caption_rects:
+                                if x0 <= cx <= x1 and y0 <= cy <= y1:
+                                    return _HTCAPTION
+                return _HTCLIENT
+        except Exception:
+            pass
+
+        if orig:
+            return int(user32.CallWindowProcW(ctypes.c_void_p(orig), hwnd, msg, wparam, lparam))
+        return 0

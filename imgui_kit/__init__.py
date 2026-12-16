@@ -53,6 +53,8 @@ from .widgets import (
     trim_label,
 )
 from .win32 import (
+    NativeFramelessWindow,
+    apply_win11_dark_mode_border,
     apply_win11_rounded_corners,
     apply_win32_window_icon,
     decode_image_rgba,
@@ -123,6 +125,8 @@ __all__ = [
     "render_theme_picker_popup",
     "tooltip",
     "trim_label",
+    "NativeFramelessWindow",
+    "apply_win11_dark_mode_border",
     "apply_win11_rounded_corners",
     "apply_win32_window_icon",
     "decode_image_rgba",

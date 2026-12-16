@@ -37,6 +37,8 @@ from .theme import (
 )
 from .widgets import render_theme_picker_popup, tooltip, trim_label
 from .win32 import (
+    NativeFramelessWindow,
+    apply_win11_dark_mode_border,
     apply_win32_window_icon,
     destroy_icons,
     get_screen_cursor_pos,
@@ -125,7 +127,10 @@ class DesktopApp:
         self._hidden: bool = False
         self._open_theme_popup: bool = False
 
-        # Non-modal borderless drag & 8-way resize state
+        # Native Win32 frameless subclass (Aero Snap, Win+Up/Down/Left/Right, edge dock)
+        self._native_frameless = NativeFramelessWindow(min_size=self.min_size, resize_margin=7)
+
+        # Fallback non-modal borderless drag & 8-way resize state (used if native subclass inactive)
         self._dragging_titlebar: bool = False
         self._drag_start_mouse: tuple[int, int] = (0, 0)
         self._drag_start_win: tuple[int, int] = (0, 0)
@@ -232,6 +237,8 @@ class DesktopApp:
             ico_path=self.ico_path,
             icon_handles_out=self._icon_handles,
         )
+        if self._hwnd and not self._native_frameless.active:
+            self._native_frameless.install(self._hwnd, is_dark=self.theme.is_dark)
 
     def _internal_post_init(self) -> None:
         self._apply_icon_and_corners()
@@ -256,6 +263,8 @@ class DesktopApp:
             if self.runner_params is not None:
                 sync_hello_imgui_theme(self.runner_params, self.theme)
             self.theme.apply()
+            if self._hwnd and not self._hidden:
+                apply_win11_dark_mode_border(self._hwnd, self.theme.is_dark)
             self.on_theme_changed(self.theme)
             if not self._hidden:
                 self.save_settings()
@@ -289,6 +298,7 @@ class DesktopApp:
             if self._icon_tex is not None:
                 self._icon_tex.destroy()
                 self._icon_tex = None
+            self._native_frameless.uninstall()
             destroy_icons(self._icon_handles)
             self._icon_handles.clear()
 
@@ -318,7 +328,8 @@ class DesktopApp:
 
         self.fonts.render_modal(on_applied=lambda: (None if self._hidden else self.save_settings()))
         self.render_modals()
-        self._handle_borderless_edge_resize(vp)
+        if not self._native_frameless.active:
+            self._handle_borderless_edge_resize(vp)
 
         imgui.end()
 
@@ -350,8 +361,21 @@ class DesktopApp:
         total_r = right_items_w + sep_gap + w_win_btn * 2.0 + w_close_btn + win_gap * 2.0
         right_x = imgui.get_window_width() - style.window_padding.x - total_r
 
+        vp = imgui.get_main_viewport()
+        tb_pos = imgui.get_window_pos()
+        tb_top = max(0.0, tb_pos.y - vp.work_pos.y)
+        tb_bottom = tb_top + height
+        caption_rects: list[tuple[float, float, float, float]] = []
+        native_drag = self._native_frameless.active
+
         def _handle_drag_item(btn_id: str, w: float) -> None:
-            imgui.invisible_button(btn_id, imgui.ImVec2(max(1.0, w), frame_h))
+            item_p0 = imgui.get_cursor_screen_pos()
+            bw = max(1.0, w)
+            imgui.invisible_button(btn_id, imgui.ImVec2(bw, frame_h))
+            x0 = item_p0.x - vp.work_pos.x
+            caption_rects.append((x0, 0.0, x0 + bw, tb_bottom))
+            if native_drag:
+                return
             if imgui.is_item_hovered() and imgui.is_mouse_double_clicked(imgui.MouseButton_.left):
                 self._dragging_titlebar = False
                 toggle_maximize_window(self._hwnd)
@@ -419,6 +443,13 @@ class DesktopApp:
             ty = p0.y + max(0.0, (frame_h - imgui.get_text_line_height()) * 0.5)
             title_text = trim_label(raw_title, max(40.0, drag_w - ico_used - 4.0))
             dl.add_text(imgui.ImVec2(tx, ty), u32(self.theme.text), title_text)
+
+        if native_drag:
+            any_popup = imgui.is_popup_open("", imgui.PopupFlags_.any_popup_id)
+            self._native_frameless.update_caption_rects(
+                [] if any_popup else caption_rects,
+                (vp.size.x, vp.size.y),
+            )
 
         if self._dragging_titlebar:
             if not is_left_mouse_down():
