@@ -81,9 +81,9 @@ def int_stepper(
     active = imgui.is_item_active()
     hovered = imgui.is_item_hovered()
 
+    delta = 0
     if active or hovered:
         io = imgui.get_io()
-        delta = 0
         s = fast_step if io.key_shift else step
         if imgui.is_key_pressed(imgui.Key.up_arrow, True):
             delta += s
@@ -95,7 +95,10 @@ def int_stepper(
             new_val = int(value) + delta
             changed = True
 
-    clamped = max(int(min_val), min(int(max_val), int(new_val)))
+    if delta != 0 or not active:
+        clamped = max(int(min_val), min(int(max_val), int(new_val)))
+    else:
+        clamped = int(new_val)
     if clamped != int(value):
         changed = True
     return changed, clamped

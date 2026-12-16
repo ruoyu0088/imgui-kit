@@ -18,6 +18,8 @@ from typing import Callable
 
 from imgui_bundle import imgui, portable_file_dialogs as pfd
 
+from .widgets import int_stepper
+
 try:
     import winreg
 except Exception:
@@ -323,8 +325,10 @@ class FontManager:
         imgui.align_text_to_frame_padding()
         imgui.text("字号:")
         imgui.same_line()
-        imgui.set_next_item_width(-1)
-        _, self._draft_ui_size = imgui.slider_float("##ui_sz", self._draft_ui_size, 11.0, 32.0, "%.0f px")
+        _, new_ui_sz = int_stepper("##ui_sz", int(round(self._draft_ui_size)), 11, 32, step=1, fast_step=2, width=130.0)
+        self._draft_ui_size = float(new_ui_sz)
+        imgui.same_line()
+        imgui.text_disabled("px (11-32)")
         imgui.set_next_item_width(-72)
         _, self._search_ui = imgui.input_text_with_hint("##search_ui", "搜索字体...", self._search_ui)
         imgui.same_line()
@@ -351,8 +355,10 @@ class FontManager:
         imgui.align_text_to_frame_padding()
         imgui.text("字号:")
         imgui.same_line()
-        imgui.set_next_item_width(-1)
-        _, self._draft_mono_size = imgui.slider_float("##mono_sz", self._draft_mono_size, 11.0, 32.0, "%.0f px")
+        _, new_mono_sz = int_stepper("##mono_sz", int(round(self._draft_mono_size)), 11, 32, step=1, fast_step=2, width=130.0)
+        self._draft_mono_size = float(new_mono_sz)
+        imgui.same_line()
+        imgui.text_disabled("px (11-32)")
         imgui.set_next_item_width(-152)
         _, self._search_mono = imgui.input_text_with_hint("##search_mono", "搜索等宽...", self._search_mono)
         imgui.same_line()
@@ -387,9 +393,9 @@ class FontManager:
         imgui.spacing()
         if imgui.button("立即应用 (Apply Now)", imgui.ImVec2(170, 0)):
             self.ui_path = self._draft_ui_path
-            self.ui_size = self._draft_ui_size
+            self.ui_size = max(11.0, min(32.0, float(self._draft_ui_size)))
             self.mono_path = self._draft_mono_path
-            self.mono_size = self._draft_mono_size
+            self.mono_size = max(11.0, min(32.0, float(self._draft_mono_size)))
             self.request_reload()
             if on_applied:
                 on_applied()
