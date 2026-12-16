@@ -177,6 +177,14 @@ class DesktopApp:
     def is_busy(self) -> bool:
         return False
 
+    def measure_topbar_left(self) -> float:
+        """Return pixel width needed for interactive controls right after the title (e.g. titlebar tabs)."""
+        return 0.0
+
+    def render_topbar_left(self) -> None:
+        """Render interactive controls right after the app title in the topbar."""
+        pass
+
     def measure_topbar_extra(self) -> float:
         """Return pixel width needed for custom controls in the topbar right slot."""
         return 0.0
@@ -310,6 +318,7 @@ class DesktopApp:
         cur_y = imgui.get_cursor_pos_y()
         frame_h = imgui.get_frame_height()
 
+        left_extra_w = max(0.0, float(self.measure_topbar_left()))
         extra_w = max(0.0, float(self.measure_topbar_extra()))
         icon_btn_w = max(32.0, frame_h + 6.0)
         w_theme = icon_btn_w if self.show_theme_button else 0.0
@@ -329,21 +338,75 @@ class DesktopApp:
         total_r = right_items_w + sep_gap + w_win_btn * 2.0 + w_close_btn + win_gap * 2.0
         right_x = imgui.get_window_width() - style.window_padding.x - total_r
 
-        # Full left + middle draggable titlebar region (non-modal SetWindowPos)
+        def _handle_drag_item(btn_id: str, w: float) -> None:
+            imgui.invisible_button(btn_id, imgui.ImVec2(max(1.0, w), frame_h))
+            if imgui.is_item_hovered() and imgui.is_mouse_double_clicked(imgui.MouseButton_.left):
+                self._dragging_titlebar = False
+                toggle_maximize_window(self._hwnd)
+            elif imgui.is_item_hovered() and imgui.is_mouse_clicked(imgui.MouseButton_.left) and not self._resize_edge:
+                if not is_window_maximized(self._hwnd):
+                    rect = get_window_rect(self._hwnd)
+                    if rect is not None:
+                        self._dragging_titlebar = True
+                        self._drag_start_mouse = get_screen_cursor_pos()
+                        self._drag_start_win = (rect[0], rect[1])
+
+        dl = imgui.get_window_draw_list()
         drag_start_x = imgui.get_cursor_pos_x()
-        drag_w = max(60.0, right_x - drag_start_x - 8.0)
         p0 = imgui.get_cursor_screen_pos()
-        imgui.invisible_button("##imgui_kit_titlebar_drag", imgui.ImVec2(drag_w, frame_h))
-        if imgui.is_item_hovered() and imgui.is_mouse_double_clicked(imgui.MouseButton_.left):
-            self._dragging_titlebar = False
-            toggle_maximize_window(self._hwnd)
-        elif imgui.is_item_hovered() and imgui.is_mouse_clicked(imgui.MouseButton_.left) and not self._resize_edge:
-            if not is_window_maximized(self._hwnd):
-                rect = get_window_rect(self._hwnd)
-                if rect is not None:
-                    self._dragging_titlebar = True
-                    self._drag_start_mouse = get_screen_cursor_pos()
-                    self._drag_start_win = (rect[0], rect[1])
+        ico_sz = min(24.0, height - 10.0) if (self._icon_tex is not None and self._icon_tex.tex_id) else 0.0
+        ico_used = (ico_sz + 8.0) if ico_sz > 0.0 else 0.0
+        raw_title = self.get_topbar_title()
+
+        if left_extra_w > 0.0:
+            # Left draggable title + interactive left slot (e.g. titlebar tabs) + middle draggable spacer
+            title_nat_w = ico_used + imgui.calc_text_size(raw_title).x + 12.0
+            max_title_w = max(80.0, right_x - drag_start_x - left_extra_w - 28.0)
+            title_drag_w = min(title_nat_w, max_title_w)
+            _handle_drag_item("##imgui_kit_titlebar_drag", title_drag_w)
+
+            # Draw App Icon + Title inside left draggable region
+            tx = p0.x
+            if ico_sz > 0.0:
+                iy = p0.y + max(0.0, (frame_h - ico_sz) * 0.5)
+                dl.add_image(
+                    imgui.ImTextureRef(self._icon_tex.tex_id),
+                    imgui.ImVec2(tx, iy),
+                    imgui.ImVec2(tx + ico_sz, iy + ico_sz),
+                )
+                tx += ico_sz + 8.0
+            ty = p0.y + max(0.0, (frame_h - imgui.get_text_line_height()) * 0.5)
+            title_text = trim_label(raw_title, max(40.0, title_drag_w - ico_used - 4.0))
+            dl.add_text(imgui.ImVec2(tx, ty), u32(self.theme.text), title_text)
+
+            # Interactive left slot (tabs, etc.)
+            imgui.same_line(0, 8.0)
+            imgui.set_cursor_pos_y(cur_y)
+            self.render_topbar_left()
+
+            # Middle draggable spacer covering all remaining space up to right controls
+            imgui.same_line(0, 8.0)
+            imgui.set_cursor_pos_y(cur_y)
+            mid_x = imgui.get_cursor_pos_x()
+            mid_drag_w = max(16.0, right_x - mid_x - 8.0)
+            _handle_drag_item("##imgui_kit_titlebar_drag_mid", mid_drag_w)
+        else:
+            # Single full left + middle draggable titlebar region
+            drag_w = max(60.0, right_x - drag_start_x - 8.0)
+            _handle_drag_item("##imgui_kit_titlebar_drag", drag_w)
+
+            tx = p0.x
+            if ico_sz > 0.0:
+                iy = p0.y + max(0.0, (frame_h - ico_sz) * 0.5)
+                dl.add_image(
+                    imgui.ImTextureRef(self._icon_tex.tex_id),
+                    imgui.ImVec2(tx, iy),
+                    imgui.ImVec2(tx + ico_sz, iy + ico_sz),
+                )
+                tx += ico_sz + 8.0
+            ty = p0.y + max(0.0, (frame_h - imgui.get_text_line_height()) * 0.5)
+            title_text = trim_label(raw_title, max(40.0, drag_w - ico_used - 4.0))
+            dl.add_text(imgui.ImVec2(tx, ty), u32(self.theme.text), title_text)
 
         if self._dragging_titlebar:
             if not is_left_mouse_down():
@@ -353,25 +416,6 @@ class DesktopApp:
                 nx = self._drag_start_win[0] + (cx - self._drag_start_mouse[0])
                 ny = self._drag_start_win[1] + (cy - self._drag_start_mouse[1])
                 set_window_pos(self._hwnd, nx, ny)
-
-        # Draw App Icon + Title inside draggable region
-        dl = imgui.get_window_draw_list()
-        tx = p0.x
-        ico_used = 0.0
-        if self._icon_tex is not None and self._icon_tex.tex_id:
-            ico_sz = min(24.0, height - 10.0)
-            iy = p0.y + max(0.0, (frame_h - ico_sz) * 0.5)
-            dl.add_image(
-                imgui.ImTextureRef(self._icon_tex.tex_id),
-                imgui.ImVec2(tx, iy),
-                imgui.ImVec2(tx + ico_sz, iy + ico_sz),
-            )
-            tx += ico_sz + 8.0
-            ico_used = ico_sz + 8.0
-
-        ty = p0.y + max(0.0, (frame_h - imgui.get_text_line_height()) * 0.5)
-        title_text = trim_label(self.get_topbar_title(), max(40.0, drag_w - ico_used - 4.0))
-        dl.add_text(imgui.ImVec2(tx, ty), u32(self.theme.text), title_text)
 
         # Right-aligned toolbar + window controls
         if right_x > drag_start_x + 60.0:
