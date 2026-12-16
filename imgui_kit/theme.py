@@ -984,6 +984,46 @@ def list_themes() -> list[ThemePalette]:
     return [_THEMES[k] for k in _THEME_ORDER]
 
 
+# Trilingual (zh / en / ja) theme display names
+THEME_LABELS: dict[str, dict[str, str]] = {
+    "dark": {"zh": "深邃暗黑", "en": "Dark", "ja": "ダーク"},
+    "light": {"zh": "清爽浅色", "en": "Light", "ja": "ライト"},
+    "nord": {"zh": "北欧极光 (Nord)", "en": "Nord", "ja": "ノード (Nord)"},
+    "dracula": {"zh": "德古拉 (Dracula)", "en": "Dracula", "ja": "ドラキュラ (Dracula)"},
+    "catppuccin_latte": {
+        "zh": "拿铁浅色 (Catppuccin Latte)",
+        "en": "Catppuccin Latte",
+        "ja": "カプチーノ ラテ (Catppuccin Latte)",
+    },
+    "purple_night": {"zh": "紫夜", "en": "Purple Night", "ja": "パープルナイト"},
+    "lavender_light": {"zh": "紫雾浅色", "en": "Lavender Light", "ja": "ラベンダーライト"},
+    "graphite": {"zh": "石墨", "en": "Graphite", "ja": "グラファイト"},
+    "ocean": {"zh": "海洋", "en": "Ocean", "ja": "オーシャン"},
+    "warm_sand": {"zh": "暖沙", "en": "Warm Sand", "ja": "ウォームサンド"},
+    "amber_dark": {"zh": "橙夜暗黑", "en": "Amber Dark", "ja": "アンバーダーク"},
+    "amber_light": {"zh": "橙光浅色", "en": "Amber Light", "ja": "アンバーライト"},
+}
+
+
+def normalize_lang(lang: str | None) -> str:
+    """Normalize a language tag to 'zh', 'en', or 'ja' (defaults to 'zh')."""
+    raw = (lang or "zh").strip().lower()
+    if raw.startswith("ja") or raw.startswith("jp"):
+        return "ja"
+    if raw.startswith("en"):
+        return "en"
+    return "zh"
+
+
+def theme_display_name(theme: ThemePalette, lang: str | None = "zh") -> str:
+    """Return the localized display name for ``theme`` in 'zh', 'en', or 'ja'."""
+    code = normalize_lang(lang)
+    entry = THEME_LABELS.get(theme.name)
+    if entry and code in entry:
+        return entry[code]
+    return theme.display_name
+
+
 def get_theme(name: str, default: str = "dark") -> ThemePalette:
     """Lookup a theme by id or alias (case-insensitive); falls back to ``default``."""
     if name:

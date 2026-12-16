@@ -26,7 +26,15 @@ from .dialogs import NativeFileDialogManager
 from .fonts import FontManager
 from .gl_texture import GLTexture
 from .settings import AppSettings
-from .theme import ThemePalette, colored_button, get_theme, sync_hello_imgui_theme, u32
+from .theme import (
+    ThemePalette,
+    colored_button,
+    get_theme,
+    normalize_lang,
+    sync_hello_imgui_theme,
+    theme_display_name,
+    u32,
+)
 from .widgets import render_theme_picker_popup, tooltip, trim_label
 from .win32 import (
     apply_win32_window_icon,
@@ -203,6 +211,10 @@ class DesktopApp:
 
     def get_topbar_title(self) -> str:
         return self.title
+
+    def get_ui_language(self) -> str:
+        """Return active UI language code ('zh', 'en', or 'ja'). Override for multi-language apps."""
+        return "zh"
 
     def get_theme_button_label(self) -> str:
         return "主题"
@@ -429,13 +441,21 @@ class DesktopApp:
             imgui.same_line()
             imgui.set_cursor_pos_y(cur_y)
 
+        lang = normalize_lang(self.get_ui_language())
+
         # Compact icon button: Theme palette picker
         if self.show_theme_button:
             bp0 = imgui.get_cursor_screen_pos()
             if imgui.button("##imgui_kit_theme_btn", imgui.ImVec2(w_theme, frame_h)) or self._open_theme_popup:
                 self._open_theme_popup = False
                 imgui.open_popup("##imgui_kit_theme_popup")
-            tooltip(f"切换主题（当前：{self.theme.display_name}）")
+            cur_theme_lbl = theme_display_name(self.theme, lang)
+            if lang == "en":
+                tooltip(f"Switch Theme (Current: {cur_theme_lbl})")
+            elif lang == "ja":
+                tooltip(f"テーマを切り替え（現在：{cur_theme_lbl}）")
+            else:
+                tooltip(f"切换主题（当前：{cur_theme_lbl}）")
             # Draw crisp painter's palette / theme icon
             cx = bp0.x + w_theme * 0.5
             cy = bp0.y + frame_h * 0.5
@@ -451,7 +471,7 @@ class DesktopApp:
                 imgui.Cond_.appearing,
                 imgui.ImVec2(1.0, 0.0),
             )
-            render_theme_picker_popup("##imgui_kit_theme_popup", self.theme, self.request_theme)
+            render_theme_picker_popup("##imgui_kit_theme_popup", self.theme, self.request_theme, lang=lang)
             if self.show_font_button:
                 imgui.same_line(0, 6.0)
                 imgui.set_cursor_pos_y(cur_y)
@@ -461,7 +481,12 @@ class DesktopApp:
             fp0 = imgui.get_cursor_screen_pos()
             if imgui.button("##imgui_kit_font_btn", imgui.ImVec2(w_font, frame_h)):
                 self.fonts.open_modal()
-            tooltip("字体与字号设置")
+            if lang == "en":
+                tooltip("Font & Size Settings")
+            elif lang == "ja":
+                tooltip("フォントとサイズ設定")
+            else:
+                tooltip("字体与字号设置")
             # Draw crisp "Aa" typography icon centered inside button
             aa = "Aa"
             aa_sz = imgui.calc_text_size(aa)

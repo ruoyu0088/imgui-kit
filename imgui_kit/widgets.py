@@ -9,7 +9,7 @@ from typing import Callable
 
 from imgui_bundle import imgui
 
-from .theme import ThemePalette, list_themes, u32
+from .theme import ThemePalette, list_themes, normalize_lang, theme_display_name, u32
 
 
 def trim_label(text: str, max_w: float) -> str:
@@ -101,15 +101,24 @@ def int_stepper(
     return changed, clamped
 
 
+_THEME_GROUP_TITLES: dict[str, tuple[str, str]] = {
+    "zh": ("暗色主题", "亮色主题"),
+    "en": ("Dark Themes", "Light Themes"),
+    "ja": ("ダークテーマ", "ライトテーマ"),
+}
+
+
 def render_theme_picker_popup(
     popup_id: str,
     current_theme: ThemePalette,
     on_select: Callable[[str], None],
+    lang: str = "zh",
 ) -> None:
     """Render a sleek grouped popup with pixel-aligned color swatches for all registered themes."""
     if not imgui.begin_popup(popup_id):
         return
 
+    lang_code = normalize_lang(lang)
     themes = list_themes()
     dark_themes = [t for t in themes if t.is_dark]
     light_themes = [t for t in themes if not t.is_dark]
@@ -120,8 +129,9 @@ def render_theme_picker_popup(
     dot_x0 = 12.0
     dot_step = 13.0
     text_offset_x = dot_x0 + dot_step * 2.0 + dot_r + 12.0  # guaranteed clear gap after 3rd dot
-    max_lbl_w = max((imgui.calc_text_size(t.display_name).x for t in themes), default=180.0)
-    row_w = max(260.0, text_offset_x + max_lbl_w + 28.0)
+    labels = {t.name: theme_display_name(t, lang_code) for t in themes}
+    max_lbl_w = max((imgui.calc_text_size(lbl).x for lbl in labels.values()), default=180.0)
+    row_w = max(220.0, text_offset_x + max_lbl_w + 30.0)
 
     def _draw_group(title: str, items: list[ThemePalette]) -> None:
         imgui.text_colored(current_theme.text_muted, title)
@@ -142,7 +152,7 @@ def render_theme_picker_popup(
                 dl.add_circle(imgui.ImVec2(cx, cy), dot_r, border_u32, 16, 1.0)
 
             ty = p0.y + (row_h - text_h) * 0.5
-            dl.add_text(imgui.ImVec2(p0.x + text_offset_x, ty), text_u32, t.display_name)
+            dl.add_text(imgui.ImVec2(p0.x + text_offset_x, ty), text_u32, labels[t.name])
 
             if selected:
                 # Crisp vector checkmark on the right
@@ -154,9 +164,10 @@ def render_theme_picker_popup(
                 on_select(t.name)
                 imgui.close_current_popup()
 
-    _draw_group("暗色主题 (Dark)", dark_themes)
+    dark_title, light_title = _THEME_GROUP_TITLES.get(lang_code, _THEME_GROUP_TITLES["zh"])
+    _draw_group(dark_title, dark_themes)
     imgui.spacing()
-    _draw_group("亮色主题 (Light)", light_themes)
+    _draw_group(light_title, light_themes)
     imgui.end_popup()
 
 
