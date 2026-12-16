@@ -198,6 +198,9 @@ class FontManager:
         self.mono_font = self._build_font_chain(self.mono_path or self.ui_path, self.mono_size)
         if self.ui_font is not None:
             io.font_default = self.ui_font
+        style = imgui.get_style()
+        if hasattr(style, "font_size_base"):
+            style.font_size_base = float(self.ui_size)
 
     @contextmanager
     def use_mono(self, size: float | None = None):
