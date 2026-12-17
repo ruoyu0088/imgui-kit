@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import os
-from typing import Any
+from typing import Any, Mapping
 
 from imgui_bundle import hello_imgui, imgui, immapp
 
@@ -27,7 +27,9 @@ from .fonts import FontManager
 from .gl_texture import GLTexture
 from .settings import AppSettings
 from .theme import (
+    ThemeConfig,
     ThemePalette,
+    coerce_theme_config,
     colored_button,
     get_theme,
     normalize_lang,
@@ -79,6 +81,7 @@ class DesktopApp:
         icon_path: str = "",
         ico_path: str = "",
         default_theme: str = "dark",
+        theme_config: ThemeConfig | Mapping[str, Any] | None = None,
         settings_path: str | None = None,
         settings_defaults: dict[str, Any] | None = None,
         restore_geometry: bool = True,
@@ -110,7 +113,9 @@ class DesktopApp:
 
         # Theme & Fonts
         self.theme: ThemePalette = get_theme(str(self.settings.get("theme", default_theme)), default=default_theme)
+        self.theme_config: ThemeConfig | None = coerce_theme_config(theme_config)
         self._pending_theme: ThemePalette | None = None
+        self._pending_theme_reapply: bool = False
         self.fonts = FontManager(
             ui_path=str(self.settings.get("ui_font_path", "")),
             ui_size=float(self.settings.get("ui_font_size", 16.0)),
@@ -142,6 +147,22 @@ class DesktopApp:
     def request_theme(self, theme_name: str) -> None:
         """Queue a safe theme switch executed in ``pre_new_frame``."""
         self._pending_theme = get_theme(theme_name, default=self.theme.name)
+
+    def get_theme_config(self) -> ThemeConfig | None:
+        """Return app-pinned theme overrides applied on top of every selected theme."""
+        return self.theme_config
+
+    def set_theme_config(self, config: ThemeConfig | Mapping[str, Any] | None) -> None:
+        """Update app-pinned theme overrides and queue a safe re-apply in ``pre_new_frame``."""
+        self.theme_config = coerce_theme_config(config)
+        self._pending_theme_reapply = True
+
+    def _apply_current_theme(self) -> None:
+        self.theme.apply()
+        cfg = self.get_theme_config()
+        if cfg is not None:
+            palette = getattr(self.theme, "palette", self.theme)
+            cfg.apply(imgui.get_style(), palette)
 
     def open_theme_popup(self) -> None:
         """Open the topbar theme picker popup on the next frame."""
@@ -260,14 +281,18 @@ class DesktopApp:
         if self._pending_theme is not None:
             self.theme = self._pending_theme
             self._pending_theme = None
+            self._pending_theme_reapply = False
             if self.runner_params is not None:
                 sync_hello_imgui_theme(self.runner_params, self.theme)
-            self.theme.apply()
+            self._apply_current_theme()
             if self._hwnd and not self._hidden:
                 apply_win11_dark_mode_border(self._hwnd, self.theme.is_dark)
             self.on_theme_changed(self.theme)
             if not self._hidden:
                 self.save_settings()
+        elif self._pending_theme_reapply:
+            self._pending_theme_reapply = False
+            self._apply_current_theme()
 
         if self.fonts.process_pending_reload():
             self.on_fonts_reloaded()
@@ -741,7 +766,7 @@ class DesktopApp:
                 rp.app_shall_exit = True
 
         rp.callbacks.load_additional_fonts = self.fonts.load_fonts
-        rp.callbacks.setup_imgui_style = self.theme.apply
+        rp.callbacks.setup_imgui_style = self._apply_current_theme
         rp.callbacks.post_init = self._internal_post_init
         rp.callbacks.pre_new_frame = self._internal_pre_new_frame
         rp.callbacks.show_gui = _show_gui

@@ -8,8 +8,8 @@ Contains 12 standardized themes collected across all workspace projects
 from __future__ import annotations
 
 from contextlib import contextmanager
-from dataclasses import dataclass
-from typing import Iterable
+from dataclasses import dataclass, fields
+from typing import Any, Callable, Iterable, Mapping
 
 from imgui_bundle import hello_imgui, imgui
 
@@ -54,6 +54,164 @@ def contrast_text(bg: imgui.ImVec4) -> imgui.ImVec4:
 
 def u32(c: imgui.ImVec4) -> int:
     return imgui.get_color_u32(c)
+
+
+def _to_vec2(val: tuple[float, float] | list[float] | imgui.ImVec2) -> imgui.ImVec2:
+    if isinstance(val, imgui.ImVec2):
+        return imgui.ImVec2(val.x, val.y)
+    return imgui.ImVec2(float(val[0]), float(val[1]))
+
+
+def _to_vec4(val: imgui.ImVec4 | str | tuple[float, ...] | list[float]) -> imgui.ImVec4:
+    if isinstance(val, imgui.ImVec4):
+        return imgui.ImVec4(val.x, val.y, val.z, val.w)
+    if isinstance(val, str):
+        return hex_to_vec4(val)
+    if len(val) == 3:
+        return imgui.ImVec4(float(val[0]), float(val[1]), float(val[2]), 1.0)
+    return imgui.ImVec4(float(val[0]), float(val[1]), float(val[2]), float(val[3]))
+
+
+def _resolve_col(col: imgui.Col_ | str) -> imgui.Col_:
+    if isinstance(col, str):
+        return getattr(imgui.Col_, col.strip().lower())
+    return col
+
+
+@dataclass(frozen=True)
+class ThemeConfig:
+    """App-level pinned theme overrides applied on top of every selected theme.
+
+    Any non-``None`` field is always re-applied after a ``ThemePalette`` is
+    applied (both on startup and on every theme switch), allowing an app to
+    lock specific layout/style metrics (e.g. ``item_spacing``, ``frame_padding``,
+    ``window_padding``, rounding, borders) or colors regardless of which theme
+    the user chooses.
+    """
+
+    # Spacing & padding
+    window_padding: tuple[float, float] | imgui.ImVec2 | None = None
+    frame_padding: tuple[float, float] | imgui.ImVec2 | None = None
+    item_spacing: tuple[float, float] | imgui.ImVec2 | None = None
+    item_inner_spacing: tuple[float, float] | imgui.ImVec2 | None = None
+    cell_padding: tuple[float, float] | imgui.ImVec2 | None = None
+    touch_extra_padding: tuple[float, float] | imgui.ImVec2 | None = None
+    indent_spacing: float | None = None
+
+    # Rounding
+    window_rounding: float | None = None
+    child_rounding: float | None = None
+    frame_rounding: float | None = None
+    popup_rounding: float | None = None
+    scrollbar_rounding: float | None = None
+    grab_rounding: float | None = None
+    tab_rounding: float | None = None
+
+    # Borders & sizes
+    window_border_size: float | None = None
+    child_border_size: float | None = None
+    popup_border_size: float | None = None
+    frame_border_size: float | None = None
+    tab_border_size: float | None = None
+    scrollbar_size: float | None = None
+    grab_min_size: float | None = None
+
+    # Generic escape hatches
+    style_overrides: Mapping[str, Any] | None = None
+    color_overrides: Mapping[imgui.Col_ | str, imgui.ImVec4 | str | tuple[float, ...]] | None = None
+    post_apply: Callable[[imgui.Style, ThemePalette | None], None] | None = None
+
+    _VEC2_FIELDS = (
+        "window_padding",
+        "frame_padding",
+        "item_spacing",
+        "item_inner_spacing",
+        "cell_padding",
+        "touch_extra_padding",
+    )
+    _FLOAT_FIELDS = (
+        "indent_spacing",
+        "window_rounding",
+        "child_rounding",
+        "frame_rounding",
+        "popup_rounding",
+        "scrollbar_rounding",
+        "grab_rounding",
+        "tab_rounding",
+        "window_border_size",
+        "child_border_size",
+        "popup_border_size",
+        "frame_border_size",
+        "tab_border_size",
+        "scrollbar_size",
+        "grab_min_size",
+    )
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, Any]) -> ThemeConfig:
+        """Build a ``ThemeConfig`` from a dict; unknown keys go into ``style_overrides``."""
+        known = {f.name for f in fields(cls)}
+        kwargs: dict[str, Any] = {}
+        extra: dict[str, Any] = {}
+        for key, value in data.items():
+            if key in known:
+                kwargs[key] = value
+            else:
+                extra[key] = value
+        if extra:
+            merged_extra = dict(kwargs.get("style_overrides") or {})
+            merged_extra.update(extra)
+            kwargs["style_overrides"] = merged_extra
+        return cls(**kwargs)
+
+    def apply(
+        self,
+        style: imgui.Style | None = None,
+        palette: ThemePalette | None = None,
+    ) -> None:
+        """Apply all non-``None`` overrides onto ``style`` (defaults to ``imgui.get_style()``)."""
+        if style is None:
+            style = imgui.get_style()
+
+        for attr in self._VEC2_FIELDS:
+            val = getattr(self, attr)
+            if val is not None:
+                setattr(style, attr, _to_vec2(val))
+
+        for attr in self._FLOAT_FIELDS:
+            val = getattr(self, attr)
+            if val is not None:
+                setattr(style, attr, float(val))
+
+        if self.style_overrides:
+            for attr, val in self.style_overrides.items():
+                if val is None:
+                    continue
+                if isinstance(val, (tuple, list)) and len(val) == 2:
+                    cur = getattr(style, attr, None)
+                    if isinstance(cur, imgui.ImVec2):
+                        setattr(style, attr, _to_vec2(val))
+                        continue
+                setattr(style, attr, val)
+
+        if self.color_overrides:
+            sc = style.set_color_
+            for col_key, col_val in self.color_overrides.items():
+                if col_val is None:
+                    continue
+                sc(_resolve_col(col_key), _to_vec4(col_val))
+
+        if self.post_apply is not None:
+            self.post_apply(style, palette)
+
+
+def coerce_theme_config(config: ThemeConfig | Mapping[str, Any] | None) -> ThemeConfig | None:
+    """Normalize ``ThemeConfig``, mapping, or ``None`` into ``ThemeConfig | None``."""
+    if config is None or isinstance(config, ThemeConfig):
+        return config
+    if isinstance(config, Mapping):
+        return ThemeConfig.from_mapping(config)
+    raise TypeError(f"Expected ThemeConfig, mapping, or None, got {type(config).__name__}")
 
 
 @dataclass(frozen=True)
@@ -182,7 +340,7 @@ class ThemePalette:
     def u32(self, color: imgui.ImVec4) -> int:
         return imgui.get_color_u32(color)
 
-    def apply(self) -> None:
+    def apply(self, config: ThemeConfig | Mapping[str, Any] | None = None) -> None:
         style = imgui.get_style()
         if self.is_dark:
             imgui.style_colors_dark(style)
@@ -249,6 +407,10 @@ class ThemePalette:
         sc(imgui.Col_.modal_window_dim_bg, self.modal_dim)
         sc(imgui.Col_.text_selected_bg, with_alpha(self.accent, 0.35))
         sc(imgui.Col_.nav_cursor, self.accent)
+
+        cfg = coerce_theme_config(config)
+        if cfg is not None:
+            cfg.apply(style, self)
 
 
 def _make_theme(
