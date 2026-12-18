@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+import datetime
 import math
 import threading
 import time
@@ -25,9 +26,11 @@ from . import (
     Column,
     CommandItem,
     CommandPalette,
+    DataForm,
     DataGrid,
     DataTable,
     DesktopApp,
+    FieldSpec,
     FormGrid,
     IconButton,
     ImagePreview,
@@ -367,6 +370,37 @@ class ImGuiKitDemoApp(DesktopApp):
         self.demo_accordion = CollapsibleCard("##demo_acc", lambda: self._t("可折叠高级选项 (CollapsibleCard)", "Collapsible Advanced Options", "折りたたみカード"), expanded=True)
         self._form_host = "192.168.31.142"
         self._form_port = 8080
+
+        @dataclass
+        class _DemoFormData:
+            name: str = "Renderer-01"
+            quality: str = "High"
+            mode: str = "GPU"
+            enabled: bool = True
+            threads: int = 8
+            exposure: float = 1.25
+            offset_2d: tuple[float, float] = (128.0, 64.0)
+            camera_pos: tuple[float, float, float] = (0.0, 2.5, -6.0)
+            tint: str = "#3B82F6"
+            release_date: datetime.date = datetime.date(2026, 12, 18)
+            due_date: str = "2027-01-15"
+            start_time: datetime.time = datetime.time(9, 30, 0)
+
+        self._demo_form_data = _DemoFormData()
+        self.data_form = DataForm(
+            "##demo_data_form",
+            self._demo_form_data,
+            fields={
+                "name": FieldSpec(section="DataForm", hint="Instance name..."),
+                "quality": FieldSpec(editor="combo", options=["Low", "Medium", "High", "Ultra"]),
+                "mode": FieldSpec(editor="radio", options=["CPU", "GPU", "Auto"]),
+                "threads": FieldSpec(editor="slider_int", min_val=1, max_val=32),
+                "exposure": FieldSpec(editor="slider_float", min_val=0.1, max_val=4.0, fmt="%.2f"),
+                "due_date": FieldSpec(editor="date_input"),
+            },
+            label_width=130.0,
+            on_field_changed=lambda k, v: self.console.append(f"DataForm[{k}] -> {v!r}", "info"),
+        )
 
         # ---- TreeView + MetricCards / Sparklines ----
         self._table_modes = ["DataTable", "DataGrid (dict)", "DataGrid (dataclass)", "DataGrid (pandas)", "DataGrid (polars)", "DataGrid (numpy)"]
@@ -826,6 +860,8 @@ class ImGuiKitDemoApp(DesktopApp):
                 _, self._form_host = imgui.input_text("##fg_host", self._form_host)
             form.row(self._t("主机地址", "Host", "ホスト"), _host_inp)
             form.row(self._t("主题强调色", "Accent Color", "アクセント色"), self.demo_color.render)
+        imgui.spacing()
+        self.data_form.render()
         imgui.spacing()
         with self.demo_accordion as opened:
             if opened:

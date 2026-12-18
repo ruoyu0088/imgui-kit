@@ -29,6 +29,7 @@
 ::: imgui_kit.widgets.splitter
 ::: imgui_kit.widgets.card
 ::: imgui_kit.widgets.form
+::: imgui_kit.widgets.data_form
 
 ---
 

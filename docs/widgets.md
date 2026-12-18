@@ -366,6 +366,56 @@ with self.acc as opened:
 
 ---
 
+## `DataForm` & `FieldSpec`
+
+Stateful data-bound form editor for `dict` and `dataclass` objects (implements `Widget`). Automatically selects the best editor from field values / dataclass type hints, and lets you override any field via `FieldSpec` or a shorthand editor string.
+
+Supported editors:
+
+- **Numbers**: `"int"`, `"stepper"`, `"slider_int"`, `"drag_int"`, `"float"`, `"slider_float"`, `"drag_float"`
+- **Text & Paths**: `"text"`, `"password"`, `"multiline"`, `"path"`, `"file"`, `"folder"`
+- **Booleans & Choices**: `"checkbox"`, `"combo"`, `"radio"` (auto-populated for `Enum` / `Literal`)
+- **2D / 3D Coordinates**: `"vec2"`, `"vec3"`, `"drag_vec2"`, `"drag_vec3"` (preserves `tuple`, `list`, or `ImVec2`)
+- **Colors**: `"color"`, `"color3"`, `"color4"` (preserves `#RRGGBB`/`#RRGGBBAA`, `ImVec4`, or RGB/RGBA tuples/lists)
+- **Date & Time**: `"date_picker"` (interactive calendar popup), `"date_input"`, `"time_input"` / `"time"`, `"datetime"`
+- **Read-only / Custom**: `"readonly"` or `FieldSpec(renderer=...)`
+
+- Signals: `field_changed(key: str, value: Any)`, `changed(data: Any)`.
+
+```python
+import datetime
+from dataclasses import dataclass
+from imgui_kit import DataForm, FieldSpec
+
+@dataclass
+class RenderConfig:
+    name: str = "MainCam"
+    threads: int = 8
+    exposure: float = 1.25
+    enabled: bool = True
+    offset_2d: tuple[float, float] = (10.0, 20.0)
+    position_3d: tuple[float, float, float] = (0.0, 2.0, -5.0)
+    tint: str = "#3B82F6"
+    release_date: datetime.date = datetime.date(2026, 12, 18)
+    start_time: datetime.time = datetime.time(9, 30, 0)
+
+self.cfg = RenderConfig()
+self.form = DataForm(
+    "##cfg_form",
+    self.cfg,
+    fields={
+        "threads": FieldSpec(editor="slider_int", min_val=1, max_val=32),
+        "exposure": FieldSpec(editor="slider_float", min_val=0.1, max_val=4.0),
+    },
+    on_field_changed=lambda k, v: self.toast(f"{k} = {v}", "info"),
+)
+
+# Inside render_body():
+self.form.render()
+```
+
+---
+
 ## `CommandPalette` (`Ctrl+K`)
 
 VS Code-style global fuzzy-searchable command overlay with `Up` / `Down` / `Enter` / `Esc` navigation and `executed(CommandItem)` signal:

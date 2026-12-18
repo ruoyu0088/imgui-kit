@@ -18,6 +18,7 @@ from .card import Card, CollapsibleCard
 from .code_editor import CodeEditor
 from .command_palette import CommandItem, CommandPalette
 from .console import LogConsole, LogEntry, LogLevel
+from .data_form import DataForm, FieldEditor, FieldSpec
 from .data_grid import DataGrid
 from .form import ColorPickerButton, FormGrid, SearchInput
 from .helpers import (
@@ -83,6 +84,9 @@ __all__ = [
     "CommandItem",
     "CommandPalette",
     "FormGrid",
+    "DataForm",
+    "FieldSpec",
+    "FieldEditor",
     "SearchInput",
     "ColorPickerButton",
     "ModalDialog",

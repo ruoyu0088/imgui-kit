@@ -355,6 +355,26 @@ cp = ColorPickerButton(id, color="#3B82F6", *, label="", show_hex=True, alpha=Fa
 # Signal: cp.changed(rgba) | Props/Methods: cp.rgba, cp.hex, cp.render()
 ```
 
+### 6.12b `DataForm` & `FieldSpec` (Stateful Dict / Dataclass Form Editor, implements `Widget`)
+```python
+# Holds dict or dataclass in place; auto-infers editors from values/type hints or uses FieldSpec overrides.
+# Editors: "auto", "text", "password", "multiline", "path", "file", "folder",
+#          "int", "stepper", "slider_int", "drag_int", "float", "slider_float", "drag_float",
+#          "checkbox", "combo", "radio", "vec2", "vec3", "drag_vec2", "drag_vec3",
+#          "color", "color3", "color4", "date_picker", "date_input", "time_input", "time", "datetime", "readonly"
+FieldSpec(key="", label="", editor="auto", section="", tooltip="", hint="",
+          options=None, min_val=None, max_val=None, step=None, fast_step=None, speed=0.1,
+          fmt="", multiline_height=76.0, show_seconds=True, alpha=True, filters=None,
+          readonly=False, copyable=False, hidden=False, renderer=None)
+df = DataForm(id, data: dict | dataclass, *,
+              fields: Sequence[FieldSpec | str] | Mapping[str, FieldSpec | FieldEditor] | None = None,
+              label_width=130.0, borders=False, readonly=False,
+              on_field_changed=None, on_changed=None)
+# Signals: df.field_changed(key: str, value: Any), df.changed(data: Any)
+# Props/Methods: df.data (get/set), df.set_data(data, fields=None), df.get_value(k), df.set_value(k, v),
+#                df.get_editor_kind(k), df.field_names, df.to_dict(), df.readonly, df.set_readonly(bool), df.render()
+```
+
 ### 6.13 `CommandPalette` (`Ctrl+K`)
 ```python
 CommandItem(id: str, title: TextOrFn, action: Callable[[], None],
