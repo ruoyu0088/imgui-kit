@@ -28,6 +28,8 @@ from . import (
     MessageDialog,
     ModalDialog,
     PathPicker,
+    ProgressModal,
+    ShortcutDialog,
     Signal,
     SplitPane,
     StatusBadge,
@@ -214,6 +216,32 @@ class ImGuiKitDemoApp(DesktopApp):
 
         # ---- Dialogs ----
         self.msg = MessageDialog("##demo_msg")
+        self.busy_modal = ProgressModal("##demo_busy_modal", width=400.0)
+        self.shortcuts_modal = ShortcutDialog(
+            "##demo_shortcuts",
+            title=lambda: self._t("键盘快捷键一览", "Keyboard Shortcuts", "キーボードショートカット"),
+            groups=[
+                (
+                    "Window & Shell",
+                    [
+                        ("Win + Up / Down", "Maximize / Restore"),
+                        ("Win + Left / Right", "Aero Snap left / right half"),
+                        ("Win + Z", "Windows 11 Snap Layouts"),
+                        ("Double-Click Titlebar", "Toggle Maximize / Restore"),
+                    ],
+                ),
+                (
+                    "Demo & Editor",
+                    [
+                        ("F1", "Open this ShortcutDialog"),
+                        ("Ctrl + S", "Emit CodeEditor.saved signal"),
+                        ("Ctrl + F", "Open CodeEditor Find & Replace"),
+                    ],
+                ),
+            ],
+            size=(520.0, 340.0),
+            key_col_width=185.0,
+        )
         self._custom_modal_text = "Hello from ModalDialog!"
         self.custom_modal = ModalDialog(
             "##demo_custom_modal",
@@ -421,7 +449,7 @@ class ImGuiKitDemoApp(DesktopApp):
         return _LANG_CODES[self._lang_idx]
 
     def is_busy(self) -> bool:
-        return self._worker_running
+        return self._worker_running or self.busy_modal.active
 
     def on_post_init(self) -> None:
         self._apply_preview_pattern("gradient")
@@ -462,6 +490,8 @@ class ImGuiKitDemoApp(DesktopApp):
         self.topbar_toolbar.render()
 
     def render_body(self) -> None:
+        if not imgui.get_io().want_text_input and imgui.is_key_pressed(imgui.Key.f1, False):
+            self.shortcuts_modal.open()
         sb_h = self.statusbar.measure_height()
         body_h = max(160.0, imgui.get_content_region_avail().y - sb_h - imgui.get_style().item_spacing.y)
         self.v_split.render(0.0, body_h)
@@ -470,6 +500,8 @@ class ImGuiKitDemoApp(DesktopApp):
     def render_modals(self) -> None:
         self.msg.render()
         self.custom_modal.render()
+        self.busy_modal.render()
+        self.shortcuts_modal.render()
 
     # ---- Actions & Callbacks ----
     def _on_lang_changed(self, idx: int, label: str) -> None:
@@ -498,6 +530,24 @@ class ImGuiKitDemoApp(DesktopApp):
                 time.sleep(0.08)
                 self.job_progress.emit_queued(i / steps, f"Background step {i}/{steps}")
             self.job_finished.emit_queued("Background task finished via Signal.emit_queued()!")
+
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _start_progress_modal_demo(self) -> None:
+        if self.busy_modal.active:
+            return
+        self.busy_modal.start(
+            self._t("模拟导出任务 (ProgressModal)", "Simulated Export (ProgressModal)", "エクスポート処理 (ProgressModal)"),
+            "Starting...",
+            0.05,
+        )
+
+        def _run() -> None:
+            for pct in range(10, 101, 10):
+                time.sleep(0.12)
+                self.busy_modal.update(pct, f"Processing chunk {pct // 10}/10...")
+            self.busy_modal.finish()
+            self.job_finished.emit_queued("ProgressModal task completed!")
 
         threading.Thread(target=_run, daemon=True).start()
 
@@ -553,6 +603,10 @@ class ImGuiKitDemoApp(DesktopApp):
             )
         if imgui.menu_item_simple(self._t("打开自定义弹窗", "Show Custom Modal", "カスタムモーダルを表示")):
             self.custom_modal.open()
+        if imgui.menu_item_simple(self._t("演示进度遮罩 (ProgressModal)", "Demo ProgressModal", "ProgressModal デモ")):
+            self._start_progress_modal_demo()
+        if imgui.menu_item_simple(self._t("快捷键一览 (F1)", "Keyboard Shortcuts (F1)", "ショートカット一覧 (F1)")):
+            self.shortcuts_modal.open()
         imgui.separator()
         if imgui.menu_item_simple(self._t("切换紧凑布局 (ThemeConfig)", "Toggle Compact ThemeConfig", "コンパクト表示切替"), "", self._compact_style):
             self._toggle_compact_style()
@@ -587,6 +641,10 @@ class ImGuiKitDemoApp(DesktopApp):
                 self.fonts.open_modal()
             if imgui.button(self._t("切换主题菜单", "Open Theme Menu", "テーマメニュー"), ImVec2(-1, 0)):
                 self.open_theme_popup()
+            if imgui.button(self._t("演示 ProgressModal", "Demo ProgressModal", "ProgressModal デモ"), ImVec2(-1, 0)):
+                self._start_progress_modal_demo()
+            if imgui.button(self._t("快捷键一览 (F1)", "Shortcuts (F1)", "ショートカット (F1)"), ImVec2(-1, 0)):
+                self.shortcuts_modal.open()
 
     def _render_widgets_tab(self) -> None:
         with Card("##card_inputs", self._t("路径选择 (PathPicker) 与步进器 (int_stepper)", "PathPicker & int_stepper", "PathPicker と int_stepper")):
