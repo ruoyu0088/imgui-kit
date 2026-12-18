@@ -334,6 +334,7 @@ class DesktopApp:
             theme=self.theme,
             lang=self.get_ui_language(),
             fonts=self.fonts,
+            dialogs=self.dialogs,
         )
         vp = imgui.get_main_viewport()
         imgui.set_next_window_pos(vp.work_pos)

@@ -5,6 +5,7 @@ from .base import (
     Renderable,
     TextOrFn,
     Widget,
+    current_dialogs,
     current_fonts,
     current_lang,
     current_theme,
@@ -13,6 +14,7 @@ from .base import (
     resolve_text,
     set_ui_context,
 )
+from .card import Card
 from .console import LogConsole, LogEntry, LogLevel
 from .helpers import (
     center_next_modal,
@@ -24,7 +26,11 @@ from .helpers import (
     tooltip,
     trim_label,
 )
+from .image_preview import ImagePreview
+from .modal import MessageDialog, ModalDialog
+from .path_picker import PathMode, PathPicker
 from .splitter import SplitPane
+from .status import BadgeTone, StatusBadge, StatusBar
 from .table import Column, DataTable
 from .tabs import TabControl, TabItem, TabStyle
 from .toolbar import BUILTIN_ICONS, ButtonVariant, IconButton, IconDrawFn, Toolbar, ToolbarButton, ToolbarCombo, ToolbarItem
@@ -42,7 +48,8 @@ __all__ = [
     "current_theme",
     "current_lang",
     "current_fonts",
-    # High-level P0 controls
+    "current_dialogs",
+    # High-level P0 & P1 controls
     "TabItem",
     "TabControl",
     "TabStyle",
@@ -60,6 +67,15 @@ __all__ = [
     "LogEntry",
     "LogLevel",
     "LogConsole",
+    "PathMode",
+    "PathPicker",
+    "Card",
+    "ModalDialog",
+    "MessageDialog",
+    "BadgeTone",
+    "StatusBadge",
+    "StatusBar",
+    "ImagePreview",
     # Low-level helpers (100% backwards-compatible)
     "trim_label",
     "center_next_modal",

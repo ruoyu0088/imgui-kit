@@ -45,11 +45,12 @@ pip install -e .
   - Custom theme registration via `register_theme()` and `palette_from_dict()`.
   - Semantic styling context managers: `accent_button`, `success_button`, `danger_button`, `purple_button`, `teal_button`, `colored_button`, and `active_tab_text`.
 - **Reusable High-Level Widget Classes (`imgui_kit.widgets`)**
-  - **`TabControl` & `TabItem`**: decoupled `measure_tabs()` / `render_tabs("pills" | "tabs" | "underline")` / `render_content()` (so tabs can live in the titlebar, sidebar, or above content) plus combined `render()`. Tab content accepts either a `Widget` object or a plain render callable.
+  - **`TabControl` & `TabItem`**: decoupled `measure_tabs()` / `render_tabs("pills" | "tabs" | "underline")` / `render_content()` plus combined `render()`. Tab content accepts either a `Widget` object or a plain render callable.
   - **`Toolbar`, `IconButton`, `ToolbarCombo`, `ToolbarButton`**: declarative horizontal toolbars with exact `measure_width()`, 14 built-in crisp vector icons (`BUILTIN_ICONS`), toggle active highlighting, and auto-positioned popup menus.
   - **`DataTable` & `Column`**: `ImGuiListClipper`-virtualized tables with column sorting, built-in search bar, single/multi-select, column alignment, custom cell renderers, and context menus.
   - **`SplitPane`**: horizontal or vertical draggable split containers with min/max bounds, collapse toggle, and resize signals.
   - **`LogConsole`**: thread-safe ring-buffered console with virtualized rendering, automatic monospace font, theme-colored log levels (`info`, `cmd`, `ok`, `warn`, `err`, `muted`), copy/clear/auto-scroll toolbar, and optional live filter.
+  - **`PathPicker`, `Card`, `ModalDialog` / `MessageDialog`, `StatusBadge` / `StatusBar`, `ImagePreview`**: non-blocking file/folder path picker, context-manager section cards, centered info/error/confirm dialogs, semantic status pills & footer bar with progress, and aspect-preserving `GLTexture` image preview canvas.
 - **Typed `Signal` / Slot System with Thread-Safe Dispatch (`imgui_kit.signals`)**
   - Hybrid pattern: pass `on_click=...` / `on_change=...` in widget constructors for concise 1-to-1 binding, or use `sig.connect(slot)` / `@sig.connect` for decoupled multi-listener subscriptions.
   - **`sig.emit_queued(*args, **kwargs)`** safely enqueues events from background worker threads and drains them automatically on the ImGui UI thread inside `DesktopApp._internal_pre_new_frame()`.
@@ -396,7 +397,7 @@ run_screenshot_test(
 | --- | --- |
 | `imgui_kit.app` | `DesktopApp` base shell, integrated topbar, lifecycle hooks, async runner. |
 | `imgui_kit.signals` | Typed `Signal` / Slot system with thread-safe `emit_queued()` and `drain_ui_signals()`. |
-| `imgui_kit.widgets` | Reusable controls (`TabControl`, `Toolbar`, `IconButton`, `DataTable`, `SplitPane`, `LogConsole`) and helpers (`int_stepper`, `tooltip`, `trim_label`, `render_theme_picker_popup`, `center_next_modal`, `draw_editor_line_highlight`). |
+| `imgui_kit.widgets` | `TabControl`, `Toolbar`, `IconButton`, `DataTable`, `SplitPane`, `LogConsole`, `PathPicker`, `Card`, `ModalDialog`, `MessageDialog`, `StatusBadge`, `StatusBar`, `ImagePreview`, and low-level helpers. |
 | `imgui_kit.theme` | `ThemePalette`, `ThemeConfig`, 12 trilingual built-in themes, registry, color utilities, button/tab helpers. |
 | `imgui_kit.fonts` | `FontManager`, `FontEntry`, `discover_windows_fonts`, live reload & Font Settings modal. |
 | `imgui_kit.dialogs` | `NativeFileDialogManager` non-blocking file/folder pickers. |

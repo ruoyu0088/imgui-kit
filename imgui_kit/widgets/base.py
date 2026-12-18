@@ -47,6 +47,7 @@ class _UIContext:
     theme: ThemePalette = DARK_THEME
     lang: str = "zh"
     fonts: Any = None
+    dialogs: Any = None
 
 
 _CTX = _UIContext()
@@ -57,6 +58,7 @@ def set_ui_context(
     theme: ThemePalette | None = None,
     lang: str | None = None,
     fonts: Any = None,
+    dialogs: Any = None,
 ) -> None:
     """Update the active UI context (called automatically each frame by DesktopApp)."""
     if theme is not None:
@@ -65,6 +67,8 @@ def set_ui_context(
         _CTX.lang = normalize_lang(lang)
     if fonts is not None:
         _CTX.fonts = fonts
+    if dialogs is not None:
+        _CTX.dialogs = dialogs
 
 
 def current_theme(override: ThemePalette | None = None) -> ThemePalette:
@@ -80,3 +84,8 @@ def current_lang(override: str | None = None) -> str:
 def current_fonts() -> Any:
     """Return the active FontManager if running inside DesktopApp, else None."""
     return _CTX.fonts
+
+
+def current_dialogs() -> Any:
+    """Return the active NativeFileDialogManager if running inside DesktopApp, else None."""
+    return _CTX.dialogs

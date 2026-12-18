@@ -1,5 +1,7 @@
 """imgui-kit: Shared Dear ImGui (imgui-bundle 1.93+) Desktop Shell & Toolkit."""
 
+__version__ = "0.2.0"
+
 from .app import DesktopApp
 from .dialogs import NativeFileDialogManager
 from .fonts import FontEntry, FontManager, discover_windows_fonts
@@ -47,17 +49,26 @@ from .theme import (
 )
 from .widgets import (
     BUILTIN_ICONS,
+    BadgeTone,
     BoolOrFn,
     ButtonVariant,
+    Card,
     Column,
     DataTable,
     IconButton,
     IconDrawFn,
+    ImagePreview,
     LogConsole,
     LogEntry,
     LogLevel,
+    MessageDialog,
+    ModalDialog,
+    PathMode,
+    PathPicker,
     Renderable,
     SplitPane,
+    StatusBadge,
+    StatusBar,
     TabControl,
     TabItem,
     TabStyle,
@@ -69,6 +80,7 @@ from .widgets import (
     Widget,
     center_next_modal,
     copy_text,
+    current_dialogs,
     current_fonts,
     current_lang,
     current_theme,
@@ -104,6 +116,7 @@ from .win32 import (
 )
 
 __all__ = [
+    "__version__",
     "DesktopApp",
     "NativeFileDialogManager",
     "FontEntry",
@@ -164,6 +177,7 @@ __all__ = [
     "current_theme",
     "current_lang",
     "current_fonts",
+    "current_dialogs",
     "TabItem",
     "TabControl",
     "TabStyle",
@@ -181,6 +195,15 @@ __all__ = [
     "LogEntry",
     "LogLevel",
     "LogConsole",
+    "PathMode",
+    "PathPicker",
+    "Card",
+    "ModalDialog",
+    "MessageDialog",
+    "BadgeTone",
+    "StatusBadge",
+    "StatusBar",
+    "ImagePreview",
     "center_next_modal",
     "copy_text",
     "draw_editor_line_highlight",

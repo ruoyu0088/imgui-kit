@@ -7,17 +7,25 @@ import unittest
 
 from imgui_kit import (
     BUILTIN_ICONS,
+    Card,
     Column,
     DataTable,
     IconButton,
+    ImagePreview,
     LogConsole,
+    MessageDialog,
+    ModalDialog,
+    PathPicker,
     Signal,
     SplitPane,
+    StatusBadge,
+    StatusBar,
     TabControl,
     TabItem,
     Toolbar,
     ToolbarButton,
     ToolbarCombo,
+    __version__,
     clear_ui_signal_queue,
     drain_ui_signals,
     render_content,
@@ -178,6 +186,33 @@ class WidgetLogicTests(unittest.TestCase):
             ToolbarButton("##tb", "Run"),
         ])
         self.assertEqual(len(tb.items), 4)
+
+    def test_p1_widgets_and_version(self) -> None:
+        self.assertEqual(__version__, "0.2.0")
+
+        paths: list[str] = []
+        picker = PathPicker("##p", value="", mode="folder", on_change=paths.append)
+        picker.value = r"C:\pixi_env"
+        self.assertEqual(paths, [r"C:\pixi_env"])
+
+        card = Card("##c", "Section")
+        self.assertTrue(card.auto_height)
+
+        confirmed: list[bool] = []
+        msg = MessageDialog("##msg")
+        msg.confirm("Delete?", "Proceed?", danger=True, on_confirm=lambda: confirmed.append(True))
+        self.assertTrue(msg._modal._open_requested)
+        msg._modal.confirmed.emit()
+        self.assertEqual(confirmed, [True])
+
+        badge = StatusBadge("Connected", tone="ok")
+        bar = StatusBar("##sb", text="Ready", right_items=[badge, "v0.2.0"])
+        bar.set_status("Done", tone="ok")
+        self.assertEqual(bar.text, "Done")
+
+        prev = ImagePreview("##prev")
+        self.assertFalse(prev.has_image)
+        self.assertEqual(prev.image_size, (0, 0))
 
 
 if __name__ == "__main__":

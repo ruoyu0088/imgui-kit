@@ -61,3 +61,5 @@ threading.Thread(target=background_worker, daemon=True).start()
 | `DataTable[T]` | `selection_changed` / `row_activated` | `(selected: list[T])` / `(row: T)` |
 | `SplitPane` | `resized` / `collapsed_changed` | `(size: float)` / `(collapsed: bool)` |
 | `LogConsole` | `cleared` | `()` |
+| `PathPicker` | `changed` | `(path: str)` |
+| `ModalDialog` | `confirmed` / `cancelled` | `()` |

@@ -161,3 +161,106 @@ self.console.append("Network timeout.", level="err")
 # Inside render_body():
 self.console.render(height=220.0)
 ```
+
+---
+
+## `PathPicker`
+
+Path input field paired with a non-blocking native file/folder/save dialog (automatically wired to `DesktopApp.dialogs`) and an optional Explorer `Open` button.
+
+- `mode`: `"file"`, `"folder"`, or `"save"`.
+- Signals: `changed(path: str)`.
+
+```python
+from imgui_kit import PathPicker
+
+self.manifest_picker = PathPicker(
+    "##manifest",
+    value=r"C:\project\pixi.toml",
+    mode="file",
+    label="Manifest:",
+    filters=["TOML", "*.toml", "All Files", "*.*"],
+    show_open_btn=True,
+    on_change=lambda p: self.load_manifest(p),
+)
+
+self.manifest_picker.render()
+```
+
+---
+
+## `Card`
+
+Bordered section container with optional title and right-side header slot, zero stray scrollbars, and support for both **context-manager (`with Card(...)`)** and **declarative (`Card(..., content=...).render()`)** styles.
+
+```python
+from imgui_bundle import imgui
+from imgui_kit import Card
+
+with Card("##settings_card", "Connection Settings"):
+    self.manifest_picker.render()
+    imgui.text_disabled("Changes are saved automatically.")
+```
+
+---
+
+## `ModalDialog` & `MessageDialog`
+
+Centered Dear ImGui modal dialogs with `Esc` close, standard right-aligned OK/Cancel footer buttons, danger button styling, and `confirmed` / `cancelled` signals.
+
+```python
+from imgui_kit import MessageDialog
+
+self.msg = MessageDialog("##app_msg")
+
+# Trigger from any button:
+self.msg.confirm(
+    "Delete Environment",
+    "This will permanently remove the environment directory.",
+    danger=True,
+    on_confirm=self.delete_current_env,
+)
+
+# Call inside DesktopApp.render_modals():
+self.msg.render()
+```
+
+---
+
+## `StatusBadge` & `StatusBar`
+
+- **`StatusBadge`**: semantic dot + label pill (`"muted"`, `"info"`, `"ok"`, `"warn"`, `"err"`). Implements `measure_width()` so it can also be placed directly inside a `Toolbar` or titlebar.
+- **`StatusBar`**: fixed-height footer bar with left status text, optional inline progress bar, and right-aligned badges/text slots.
+
+```python
+from imgui_kit import StatusBadge, StatusBar, Toolbar
+
+self.conn_badge = StatusBadge(lambda: "Connected" if self.online else "Offline", tone=lambda: "ok" if self.online else "muted")
+self.topbar = Toolbar([self.conn_badge])
+
+self.statusbar = StatusBar(
+    "##status",
+    text="Ready",
+    tone="ok",
+    progress=lambda: self.download_ratio,  # return None when idle
+    right_items=["v0.2.0"],
+)
+```
+
+---
+
+## `ImagePreview`
+
+Self-contained aspect-preserving image preview canvas backed by zero-dependency `GLTexture` (`set_file`, `set_rgba`, `set_array`, `set_pil`, `clear`, `destroy`). Set `nearest=True` for crisp pixel-art previews.
+
+```python
+from imgui_kit import ImagePreview
+
+self.preview = ImagePreview("##preview", nearest=False, placeholder="Drop or select an image")
+
+# In on_post_init() or after loading an image:
+self.preview.set_file("cover.png")
+
+# In render_body():
+self.preview.render(height=280.0)
+```
