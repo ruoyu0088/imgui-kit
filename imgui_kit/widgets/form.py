@@ -53,6 +53,7 @@ class FormGrid:
             self._opened = False
 
     def section(self, title: TextOrFn, *, theme: ThemePalette | None = None) -> None:
+        """Render a section heading row spanning both columns."""
         if not self._opened:
             return
         th = current_theme(theme)
@@ -65,6 +66,7 @@ class FormGrid:
         imgui.separator()
 
     def row(self, label: TextOrFn, control: Renderable, *, align_label: bool = True, tooltip_text: TextOrFn = "") -> None:
+        """Render a labeled control row (left label column + full-width right widget/callable)."""
         if not self._opened:
             return
         th = current_theme()

@@ -46,6 +46,7 @@ plugins:
             line_length: 80
             signature_crossrefs: true
             merge_init_into_class: true
+            show_if_no_docstring: true
             members_order: source
             filters:
               - "!^_"
