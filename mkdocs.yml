@@ -1,0 +1,54 @@
+site_name: imgui-kit
+site_description: A lightweight Windows desktop application shell and reusable widget toolkit for Dear ImGui (imgui-bundle 1.93+).
+site_url: https://ruoyu0088.github.io/imgui-kit/
+repo_name: ruoyu0088/imgui-kit
+repo_url: https://github.com/ruoyu0088/imgui-kit
+
+theme:
+  name: material
+  language: en
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+  palette:
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: blue
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: blue
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+nav:
+  - Home: index.md
+  - Desktop Shell: shell.md
+  - Widgets: widgets.md
+  - Signals & Threading: signals.md
+  - Themes, Fonts & Tools: themes.md

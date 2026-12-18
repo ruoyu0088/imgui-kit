@@ -1,0 +1,163 @@
+# Reusable Widgets (`imgui_kit.widgets`)
+
+All high-level container widgets accept a `Renderable`: either a **widget object** implementing `.render()` or a plain **callable `() -> None`**.
+
+`DesktopApp` automatically updates the implicit per-frame UI context (`current_theme()`, `current_lang()`, `current_fonts()`), so widgets adapt to all 12 themes and 3 languages (`en`, `zh`, `ja`) without manually passing `self.theme` everywhere.
+
+---
+
+## `TabControl` & `TabItem`
+
+Supports **decoupled rendering** (place the tab strip in the titlebar, sidebar, or header and render content elsewhere) as well as **combined rendering** (tabs directly above content).
+
+- `tab_style`: `"tabs"` (native ImGui tab bar), `"pills"` (rounded buttons ideal for titlebars), or `"underline"`.
+- `TabItem.label` and `TabItem.badge` accept either `str` or `Callable[[], str]` for live i18n or dirty indicators (e.g. `"config.toml *"`).
+- Signals: `changed(tab_key: str)`, `closed(tab_key: str)`.
+
+```python
+from imgui_kit import DesktopApp, TabControl, TabItem
+
+
+class TabbedApp(DesktopApp):
+    def __init__(self) -> None:
+        super().__init__(app_id="Example.Tabs", title="Tabbed App")
+        self.tabs = TabControl(
+            "##main_tabs",
+            [
+                TabItem("home", "Home", self._render_home),
+                TabItem("logs", "Logs", self.console),  # Widget or callable
+            ],
+            active_key="home",
+            on_change=lambda key: print("Switched to:", key),
+        )
+
+    # Decoupled titlebar pills
+    def measure_topbar_left(self) -> float:
+        return self.tabs.measure_tabs("pills")
+
+    def render_topbar_left(self) -> None:
+        self.tabs.render_tabs("pills")
+
+    def render_body(self) -> None:
+        self.tabs.render_content()
+
+    # Or combined mode (tabs directly above content):
+    # self.tabs.render(tab_style="tabs", bordered=True)
+    # Or inline inside an existing child container:
+    # self.tabs.render(tab_style="tabs", use_child=False)
+```
+
+---
+
+## `Toolbar`, `IconButton`, `ToolbarCombo`, `ToolbarButton`
+
+Build fixed-width right-aligned titlebar or panel toolbars with exact `measure_width()` so icon positions never shift regardless of title length.
+
+Built-in vector icon names in `BUILTIN_ICONS`:
+`folder`, `clock`, `layers`, `refresh`, `sidebar`, `console`, `settings`, `play`, `stop`, `plus`, `trash`, `copy`, `search`, `download`. You can also pass a custom `Callable[[ImDrawList, float, float, int], None]` as `icon`.
+
+```python
+from imgui_kit import IconButton, Toolbar, ToolbarCombo
+
+self.toolbar = Toolbar(
+    [
+        ToolbarCombo(
+            "##env",
+            items=lambda: ["default", "dev", "prod"],
+            selected_index=lambda: self.env_idx,
+            on_change=lambda idx, name: self.select_env(idx, name),
+            width=150.0,
+        ),
+        IconButton("##open", "folder", self.open_project, variant="accent", tooltip="Open (Ctrl+O)"),
+        IconButton("##recent", "clock", popup_renderer=self._render_recent_menu, tooltip="Recent"),
+        "|",  # subtle vertical divider
+        IconButton("##sb", "sidebar", self.h_split.toggle_collapsed, active=lambda: not self.h_split.collapsed),
+        IconButton("##cfg", "settings", self.open_settings, tooltip="Settings"),
+    ],
+    gap=6.0,
+)
+```
+
+---
+
+## `DataTable` & `Column`
+
+`ImGuiListClipper`-virtualized table with clickable header sorting, built-in search bar, single/multi-select, alignment (`"left"`, `"center"`, `"right"`), custom cell renderers, and context menus.
+
+- Signals: `selection_changed(selected: list[T])`, `row_activated(row: T)`.
+
+```python
+from imgui_bundle import imgui
+from imgui_kit import Column, DataTable
+
+self.table = DataTable[dict](
+    "##packages",
+    [
+        Column("name", "Package", lambda r: r["name"], width=180),
+        Column("ver", "Version", lambda r: r["version"], width=110),
+        Column("size", "Size", lambda r: r["size"], width=100, align="right"),
+        Column(
+            "status",
+            "Status",
+            lambda r: r["status"],
+            stretch=True,
+            cell_renderer=lambda r, _i: imgui.text_colored(self.theme.green, r["status"]),
+        ),
+    ],
+    row_key=lambda r: r["name"],
+    searchable=True,
+    multi_select=True,
+    on_select=lambda rows: print("Selected:", len(rows)),
+    on_double_click=self.inspect_package,
+)
+
+# Inside render_body():
+self.table.render(self.rows)
+```
+
+---
+
+## `SplitPane`
+
+Draggable horizontal or vertical two-pane layout with min/max constraints and one-click collapse.
+
+- Signals: `resized(size: float)`, `collapsed_changed(collapsed: bool)`.
+
+```python
+from imgui_kit import SplitPane
+
+self.h_split = SplitPane(
+    "##main_split",
+    first=self._render_sidebar,
+    second=self.center_tabs,
+    orientation="horizontal",   # or "vertical"
+    size=260.0,
+    fixed_pane="first",         # or "second" (e.g. bottom console)
+    min_size=180.0,
+    max_size=520.0,
+    on_resize=lambda w: self.settings.set("sidebar_w", int(w)),
+)
+```
+
+---
+
+## `LogConsole`
+
+Thread-safe ring-buffered console with virtualized rows, automatic monospace font, theme-colored log levels (`"info"`, `"cmd"`, `"ok"`, `"warn"`, `"err"`, `"muted"`), and a localized toolbar (`Auto-scroll`, `Copy`, `Clear`, optional filter).
+
+- Signals: `cleared()`.
+
+```python
+from imgui_kit import LogConsole
+
+self.console = LogConsole("##log", title="Output", max_lines=20000, show_filter=True)
+
+# Safe to call from any background worker thread:
+self.console.append("$ pixi install", level="cmd")
+self.console.append("Environment ready.", level="ok")
+self.console.append("Deprecated flag ignored.", level="warn")
+self.console.append("Network timeout.", level="err")
+
+# Inside render_body():
+self.console.render(height=220.0)
+```

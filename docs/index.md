@@ -1,0 +1,93 @@
+# imgui-kit
+
+A lightweight desktop application shell and reusable widget toolkit built on top of **Dear ImGui (`imgui-bundle` 1.93+)** for modern Python desktop apps on Windows — with **zero Pillow or PyOpenGL dependencies**.
+
+## Key Features
+
+- **Chrome / VS Code-style Borderless Win11 Shell (`DesktopApp`)**: native rounded corners, drop shadows, Aero Snap (`Win+Up/Down/Left/Right`, drag-to-edge dock, `Win+Z`), 8-way resizing, integrated topbar slots, and GIL-free `immapp.run_async` idling.
+- **12 Trilingual Themes & `ThemeConfig`**: 8 dark + 4 light built-in themes with `en`/`zh`/`ja` names, safe deferred switching, custom theme registration, and app-pinned layout overrides.
+- **Composable Widget Classes**: `TabControl`, `Toolbar`, `IconButton`, `ToolbarCombo`, `DataTable`, `SplitPane`, and `LogConsole` with implicit per-frame theme/language/font context.
+- **Typed `Signal` / Slot System**: constructor callback sugar + Qt-style multi-listener `connect()` + thread-safe `emit_queued()` drained automatically on the ImGui UI thread.
+- **Windows Font Discovery & Live Reload**: CJK + symbol fallback merge chain, independent UI/monospace fonts, numeric `int_stepper` size controls, and zero-restart reloading.
+- **Zero-Dependency Utilities**: `GLTexture` (`opengl32`), PNG/ICO taskbar icons, atomic JSON `AppSettings`, non-blocking `NativeFileDialogManager`, and headless PNG screenshot testing.
+
+---
+
+## Installation
+
+Install directly from GitHub:
+
+```bash
+pip install git+https://github.com/ruoyu0088/imgui-kit.git
+```
+
+For local development (editable install):
+
+```bash
+git clone https://github.com/ruoyu0088/imgui-kit.git
+cd imgui-kit
+pip install -e .
+```
+
+### Requirements
+
+- Python `>= 3.10`
+- `imgui-bundle >= 1.93`
+- Windows 10 / 11
+
+---
+
+## Quick Start
+
+Subclass `DesktopApp` and implement `render_body()`:
+
+```python
+from imgui_bundle import imgui
+from imgui_kit import DesktopApp, ThemeConfig, accent_button
+
+
+class MyApp(DesktopApp):
+    def __init__(self) -> None:
+        super().__init__(
+            app_id="Example.MyApp",
+            title="My ImGui App",
+            size=(1024, 680),
+            min_size=(720, 480),
+            default_theme="dark",
+            theme_config=ThemeConfig(
+                item_spacing=(6.0, 5.0),
+                frame_padding=(8.0, 4.0),
+            ),
+        )
+        self.counter = 0
+
+    def get_ui_language(self) -> str:
+        return "en"
+
+    def render_body(self) -> None:
+        imgui.text_unformatted(f"Clicks: {self.counter}")
+        with accent_button(self.theme):
+            if imgui.button("Increment"):
+                self.counter += 1
+
+
+if __name__ == "__main__":
+    MyApp().run()
+```
+
+---
+
+## Module Overview
+
+| Module | Purpose |
+| --- | --- |
+| `imgui_kit.app` | `DesktopApp` base shell, integrated topbar, lifecycle hooks, async runner. |
+| `imgui_kit.signals` | Typed `Signal` / Slot system with thread-safe `emit_queued()` and `drain_ui_signals()`. |
+| `imgui_kit.widgets` | `TabControl`, `Toolbar`, `IconButton`, `DataTable`, `SplitPane`, `LogConsole`, and low-level helpers. |
+| `imgui_kit.theme` | `ThemePalette`, `ThemeConfig`, 12 trilingual themes, registry, color utilities, button/tab helpers. |
+| `imgui_kit.fonts` | `FontManager`, Windows font discovery, live reload & Font Settings modal. |
+| `imgui_kit.dialogs` | `NativeFileDialogManager` non-blocking file/folder pickers. |
+| `imgui_kit.settings` | `AppSettings` and `default_settings_path` atomic JSON settings store. |
+| `imgui_kit.gl_texture` | `GLTexture` zero-dependency OpenGL 2D RGBA texture wrapper. |
+| `imgui_kit.win32` | `NativeFramelessWindow` (Aero Snap), Win11 rounded corners/borders, PNG/ICO window icons. |
+| `imgui_kit.testing` | `run_screenshot_test` and `save_rgba_png` hidden-window PNG capture. |
