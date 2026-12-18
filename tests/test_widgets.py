@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 
 from imgui_kit import (
     BUILTIN_ICONS,
     Card,
+    CodeEditor,
     Column,
     DataTable,
     IconButton,
@@ -188,7 +191,7 @@ class WidgetLogicTests(unittest.TestCase):
         self.assertEqual(len(tb.items), 4)
 
     def test_p1_widgets_and_version(self) -> None:
-        self.assertEqual(__version__, "0.2.0")
+        self.assertEqual(__version__, "0.3.0")
 
         paths: list[str] = []
         picker = PathPicker("##p", value="", mode="folder", on_change=paths.append)
@@ -213,6 +216,29 @@ class WidgetLogicTests(unittest.TestCase):
         prev = ImagePreview("##prev")
         self.assertFalse(prev.has_image)
         self.assertEqual(prev.image_size, (0, 0))
+
+    def test_code_editor_file_io_and_signals(self) -> None:
+        saved_texts: list[str] = []
+        ed = CodeEditor("##ed", language="Python", on_save=saved_texts.append)
+        ed.set_text("x = 1\n", mark_clean=True)
+        self.assertFalse(ed.is_dirty)
+        ed.text = "x = 2\n"
+        self.assertTrue(ed.is_dirty)
+        ed.mark_clean()
+        self.assertFalse(ed.is_dirty)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "demo.toml"
+            p.write_bytes(b"[workspace]\r\nname = 'demo'\r\n")
+            ed.load_file(p)
+            self.assertEqual(ed.language, "TOML")
+            self.assertFalse(ed.is_dirty)
+            ed.set_text("[workspace]\nname = 'updated'\n", mark_clean=False)
+            self.assertTrue(ed.is_dirty)
+            ed.save_file()
+            self.assertFalse(ed.is_dirty)
+            self.assertEqual(p.read_bytes(), b"[workspace]\r\nname = 'updated'\r\n")
+            self.assertEqual(len(saved_texts), 1)
 
 
 if __name__ == "__main__":

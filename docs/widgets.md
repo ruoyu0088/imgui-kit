@@ -264,3 +264,27 @@ self.preview.set_file("cover.png")
 # In render_body():
 self.preview.render(height=280.0)
 ```
+
+---
+
+## `CodeEditor`
+
+Syntax-highlighted code/config editor backed by `imgui_color_text_edit.TextEditor` with automatic dark/light palette sync, automatic monospace font, crisp full-width current-line highlight, file I/O (preserving CRLF/LF and UTF-8 BOM), `Ctrl+S` / `Ctrl+F` shortcuts, and an optional trilingual toolbar.
+
+- Supported languages: `"Python"`, `"JSON"`, `"C++"`, `"C"`, `"C#"`, `"SQL"`, `"GLSL"`, `"HLSL"`, `"Lua"`, `"Markdown"`, `"TOML"` (auto-detected on `load_file()`).
+- Signals: `changed(text: str)`, `saved(text: str)`.
+
+```python
+from imgui_kit import CodeEditor
+
+self.editor = CodeEditor(
+    "##editor",
+    language="Python",
+    show_toolbar=True,
+    on_save=lambda text: self.editor.save_file(),
+)
+self.editor.load_file("main.py")
+
+# In render_body():
+self.editor.render()
+```

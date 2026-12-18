@@ -1,6 +1,6 @@
 """imgui-kit: Shared Dear ImGui (imgui-bundle 1.93+) Desktop Shell & Toolkit."""
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from .app import DesktopApp
 from .dialogs import NativeFileDialogManager
@@ -53,6 +53,7 @@ from .widgets import (
     BoolOrFn,
     ButtonVariant,
     Card,
+    CodeEditor,
     Column,
     DataTable,
     IconButton,
@@ -198,6 +199,7 @@ __all__ = [
     "PathMode",
     "PathPicker",
     "Card",
+    "CodeEditor",
     "ModalDialog",
     "MessageDialog",
     "BadgeTone",

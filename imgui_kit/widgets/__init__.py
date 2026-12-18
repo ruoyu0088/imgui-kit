@@ -15,6 +15,7 @@ from .base import (
     set_ui_context,
 )
 from .card import Card
+from .code_editor import CodeEditor
 from .console import LogConsole, LogEntry, LogLevel
 from .helpers import (
     center_next_modal,
@@ -70,6 +71,7 @@ __all__ = [
     "PathMode",
     "PathPicker",
     "Card",
+    "CodeEditor",
     "ModalDialog",
     "MessageDialog",
     "BadgeTone",

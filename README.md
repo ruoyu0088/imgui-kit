@@ -50,7 +50,7 @@ pip install -e .
   - **`DataTable` & `Column`**: `ImGuiListClipper`-virtualized tables with column sorting, built-in search bar, single/multi-select, column alignment, custom cell renderers, and context menus.
   - **`SplitPane`**: horizontal or vertical draggable split containers with min/max bounds, collapse toggle, and resize signals.
   - **`LogConsole`**: thread-safe ring-buffered console with virtualized rendering, automatic monospace font, theme-colored log levels (`info`, `cmd`, `ok`, `warn`, `err`, `muted`), copy/clear/auto-scroll toolbar, and optional live filter.
-  - **`PathPicker`, `Card`, `ModalDialog` / `MessageDialog`, `StatusBadge` / `StatusBar`, `ImagePreview`**: non-blocking file/folder path picker, context-manager section cards, centered info/error/confirm dialogs, semantic status pills & footer bar with progress, and aspect-preserving `GLTexture` image preview canvas.
+  - **`PathPicker`, `Card`, `ModalDialog` / `MessageDialog`, `StatusBadge` / `StatusBar`, `ImagePreview`, `CodeEditor`**: non-blocking file/folder path picker, context-manager section cards, centered info/error/confirm dialogs, semantic status pills & footer bar with progress, aspect-preserving `GLTexture` image preview canvas, and syntax-highlighted `CodeEditor` with automatic dark/light palette & monospace font sync.
 - **Typed `Signal` / Slot System with Thread-Safe Dispatch (`imgui_kit.signals`)**
   - Hybrid pattern: pass `on_click=...` / `on_change=...` in widget constructors for concise 1-to-1 binding, or use `sig.connect(slot)` / `@sig.connect` for decoupled multi-listener subscriptions.
   - **`sig.emit_queued(*args, **kwargs)`** safely enqueues events from background worker threads and drains them automatically on the ImGui UI thread inside `DesktopApp._internal_pre_new_frame()`.
@@ -397,7 +397,7 @@ run_screenshot_test(
 | --- | --- |
 | `imgui_kit.app` | `DesktopApp` base shell, integrated topbar, lifecycle hooks, async runner. |
 | `imgui_kit.signals` | Typed `Signal` / Slot system with thread-safe `emit_queued()` and `drain_ui_signals()`. |
-| `imgui_kit.widgets` | `TabControl`, `Toolbar`, `IconButton`, `DataTable`, `SplitPane`, `LogConsole`, `PathPicker`, `Card`, `ModalDialog`, `MessageDialog`, `StatusBadge`, `StatusBar`, `ImagePreview`, and low-level helpers. |
+| `imgui_kit.widgets` | `TabControl`, `Toolbar`, `IconButton`, `DataTable`, `SplitPane`, `LogConsole`, `PathPicker`, `Card`, `ModalDialog`, `MessageDialog`, `StatusBadge`, `StatusBar`, `ImagePreview`, `CodeEditor`, and low-level helpers. |
 | `imgui_kit.theme` | `ThemePalette`, `ThemeConfig`, 12 trilingual built-in themes, registry, color utilities, button/tab helpers. |
 | `imgui_kit.fonts` | `FontManager`, `FontEntry`, `discover_windows_fonts`, live reload & Font Settings modal. |
 | `imgui_kit.dialogs` | `NativeFileDialogManager` non-blocking file/folder pickers. |

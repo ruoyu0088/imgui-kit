@@ -63,3 +63,4 @@ threading.Thread(target=background_worker, daemon=True).start()
 | `LogConsole` | `cleared` | `()` |
 | `PathPicker` | `changed` | `(path: str)` |
 | `ModalDialog` | `confirmed` / `cancelled` | `()` |
+| `CodeEditor` | `changed` / `saved` | `(text: str)` |
