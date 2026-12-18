@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>imgui-kit — Dear ImGui Desktop Shell &amp; Widget Toolkit</title>
+  <meta name="description" content="A lightweight Windows desktop application shell and reusable widget toolkit for Dear ImGui (imgui-bundle 1.93+) with zero Pillow or PyOpenGL dependencies." />
+  <style>
+    :root {
+      --bg: #0f131a;
+      --surface: #161b26;
+      --surface-alt: #1e2534;
+      --border: #2a3346;
+      --text: #e6edf7;
+      --muted: #93a1b8;
+      --accent: #3b82f6;
+      --accent-soft: rgba(59, 130, 246, 0.14);
+      --green: #34d399;
+      --code-bg: #111620;
+    }
+    [data-theme="light"] {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-alt: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.10);
+      --green: #059669;
+      --code-bg: #f1f5f9;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .layout {
+      display: grid;
+      grid-template-columns: 260px minmax(0, 1fr);
+      min-height: 100vh;
+    }
+    aside {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 24px 20px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 18px;
+    }
+    .brand h1 {
+      font-size: 1.25rem;
+      margin: 0;
+      letter-spacing: -0.02em;
+    }
+    .badge {
+      font-size: 0.72rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .nav-group {
+      margin: 18px 0 6px;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    aside nav a {
+      display: block;
+      padding: 6px 10px;
+      margin: 2px 0;
+      border-radius: 6px;
+      color: var(--text);
+      font-size: 0.92rem;
+    }
+    aside nav a:hover {
+      background: var(--surface-alt);
+      text-decoration: none;
+    }
+    .theme-btn {
+      margin-top: 20px;
+      width: 100%;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      cursor: pointer;
+      font-size: 0.85rem;
+      font-weight: 500;
+    }
+    .theme-btn:hover { border-color: var(--accent); }
+    main {
+      max-width: 920px;
+      padding: 40px 48px 80px;
+    }
+    .hero {
+      padding: 28px 32px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      margin-bottom: 36px;
+    }
+    .hero h2 {
+      margin: 0 0 10px;
+      font-size: 2rem;
+      letter-spacing: -0.03em;
+    }
+    .hero p {
+      margin: 0 0 18px;
+      color: var(--muted);
+      font-size: 1.04rem;
+    }
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .btn {
+      display: inline-block;
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.9rem;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+    }
+    .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    .btn:hover { opacity: 0.92; text-decoration: none; }
+    section { margin-bottom: 44px; }
+    h2 {
+      font-size: 1.5rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+      margin-top: 0;
+    }
+    h3 { font-size: 1.15rem; margin-top: 26px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px;
+      margin-top: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+    }
+    .card h4 { margin: 0 0 6px; font-size: 0.98rem; color: var(--text); }
+    .card p { margin: 0; font-size: 0.88rem; color: var(--muted); }
+    pre {
+      position: relative;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+      overflow-x: auto;
+      font-size: 0.86rem;
+      line-height: 1.55;
+    }
+    code {
+      font-family: "Cascadia Mono", Consolas, "Fira Code", monospace;
+      font-size: 0.88em;
+    }
+    p code, li code, td code {
+      background: var(--surface-alt);
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+    pre code { background: none; padding: 0; }
+    .copy-btn {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      padding: 4px 10px;
+      font-size: 0.75rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .copy-btn:hover { color: var(--text); border-color: var(--accent); }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+      font-size: 0.9rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    th { background: var(--surface); color: var(--muted); font-weight: 600; }
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; }
+      aside { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+      main { padding: 24px 20px 60px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside>
+      <div class="brand">
+        <h1>imgui-kit</h1>
+        <span class="badge">v0.1.0</span>
+      </div>
+      <nav>
+        <div class="nav-group">Getting Started</div>
+        <a href="#overview">Overview</a>
+        <a href="#install">Installation</a>
+        <a href="#quickstart">Quick Start</a>
+
+        <div class="nav-group">Reusable Widgets</div>
+        <a href="#tabs">TabControl</a>
+        <a href="#toolbar">Toolbar &amp; IconButton</a>
+        <a href="#table">DataTable</a>
+        <a href="#splitter">SplitPane</a>
+        <a href="#console">LogConsole</a>
+
+        <div class="nav-group">Core Architecture</div>
+        <a href="#signals">Signals &amp; Threading</a>
+        <a href="#themes">Themes &amp; ThemeConfig</a>
+        <a href="#fonts-dialogs">Fonts, Dialogs &amp; Settings</a>
+        <a href="#lifecycle">Lifecycle Hooks</a>
+        <a href="#testing">Headless Testing</a>
+        <a href="#modules">Module Reference</a>
+      </nav>
+      <button class="theme-btn" id="themeToggle" type="button">Switch to Light Theme</button>
+    </aside>
+
+    <main>
+      <div class="hero" id="overview">
+        <h2>imgui-kit</h2>
+        <p>
+          A lightweight Windows desktop application shell and reusable widget toolkit for
+          <strong>Dear ImGui (<code>imgui-bundle</code> 1.93+)</strong> — with zero Pillow or PyOpenGL dependencies.
+        </p>
+        <div class="hero-actions">
+          <a class="btn primary" href="#quickstart">Quick Start</a>
+          <a class="btn" href="https://github.com/ruoyu0088/imgui-kit" target="_blank" rel="noopener">GitHub Repository</a>
+        </div>
+        <div class="grid">
+          <div class="card">
+            <h4>Native Win11 Frameless Shell</h4>
+            <p>Chrome / VS Code-style <code>WM_NCCALCSIZE</code> + <code>WM_NCHITTEST</code> with full Aero Snap, <code>Win+Up/Left/Right</code>, rounded corners, and 8-way resize.</p>
+          </div>
+          <div class="card">
+            <h4>12 Trilingual Themes</h4>
+            <p>8 dark &amp; 4 light themes with <code>en</code>/<code>zh</code>/<code>ja</code> labels, deferred switching, and app-pinned <code>ThemeConfig</code> overrides.</p>
+          </div>
+          <div class="card">
+            <h4>Composable Widget Classes</h4>
+            <p><code>TabControl</code>, <code>Toolbar</code>, <code>IconButton</code>, <code>DataTable</code>, <code>SplitPane</code>, and <code>LogConsole</code> with implicit theme/font context.</p>
+          </div>
+          <div class="card">
+            <h4>Thread-Safe Signals</h4>
+            <p>Typed <code>Signal</code> / Slot dispatch with <code>emit_queued()</code> drained automatically on the ImGui UI thread every frame.</p>
+          </div>
+        </div>
+      </div>
+
+      <section id="install">
+        <h2>Installation</h2>
+        <pre><code>pip install git+https://github.com/ruoyu0088/imgui-kit.git</code></pre>
+        <p>Requirements: Python <code>&gt;= 3.10</code>, <code>imgui-bundle &gt;= 1.93</code>, Windows 10 / 11.</p>
+      </section>
+
+      <section id="quickstart">
+        <h2>Quick Start</h2>
+        <pre><code>from imgui_bundle import imgui
+from imgui_kit import DesktopApp, ThemeConfig, accent_button
+
+
+class MyApp(DesktopApp):
+    def __init__(self) -&gt; None:
+        super().__init__(
+            app_id="Example.MyApp",
+            title="My ImGui App",
+            size=(1024, 680),
+            min_size=(720, 480),
+            default_theme="dark",
+            theme_config=ThemeConfig(
+                item_spacing=(6.0, 5.0),
+                frame_padding=(8.0, 4.0),
+            ),
+        )
+        self.counter = 0
+
+    def get_ui_language(self) -&gt; str:
+        return "en"
+
+    def render_body(self) -&gt; None:
+        imgui.text_unformatted(f"Clicks: {self.counter}")
+        with accent_button(self.theme):
+            if imgui.button("Increment"):
+                self.counter += 1
+
+
+if __name__ == "__main__":
+    MyApp().run()</code></pre>
+      </section>
+
+      <section id="tabs">
+        <h2>TabControl</h2>
+        <p>
+          <code>TabControl</code> separates tab-bar rendering from content rendering so tabs can live in the integrated titlebar (<code>"pills"</code>), in a header (<code>"underline"</code>), or directly above content (<code>"tabs"</code>). Each <code>TabItem.content</code> accepts either a <code>Widget</code> object or a plain render function.
+        </p>
+        <pre><code>from imgui_kit import DesktopApp, TabControl, TabItem
+
+
+class TabbedApp(DesktopApp):
+    def __init__(self) -&gt; None:
+        super().__init__(app_id="Example.Tabs", title="Tabbed App")
+        self.tabs = TabControl(
+            "##main_tabs",
+            [
+                TabItem("home", "Home", self._render_home),
+                TabItem("logs", "Logs", self.console),
+            ],
+            active_key="home",
+            on_change=lambda key: print("Switched to:", key),
+        )
+
+    # Decoupled titlebar pills
+    def measure_topbar_left(self) -&gt; float:
+        return self.tabs.measure_tabs("pills")
+
+    def render_topbar_left(self) -&gt; None:
+        self.tabs.render_tabs("pills")
+
+    def render_body(self) -&gt; None:
+        self.tabs.render_content()</code></pre>
+      </section>
+
+      <section id="toolbar">
+        <h2>Toolbar &amp; IconButton</h2>
+        <p>
+          Build fixed-width right-aligned titlebar or panel toolbars with exact <code>measure_width()</code>, 14 built-in vector icons (<code>folder</code>, <code>clock</code>, <code>layers</code>, <code>refresh</code>, <code>sidebar</code>, <code>console</code>, <code>settings</code>, <code>play</code>, <code>stop</code>, <code>plus</code>, <code>trash</code>, <code>copy</code>, <code>search</code>, <code>download</code>), toggle highlights, and auto-positioned popup menus.
+        </p>
+        <pre><code>from imgui_kit import IconButton, Toolbar, ToolbarCombo
+
+self.toolbar = Toolbar(
+    [
+        ToolbarCombo("##env", lambda: ["default", "dev"], lambda: self.env_idx, self.on_env, width=150),
+        IconButton("##open", "folder", self.open_project, variant="accent", tooltip="Open (Ctrl+O)"),
+        IconButton("##recent", "clock", popup_renderer=self._render_recent_popup, tooltip="Recent"),
+        "|",
+        IconButton("##sb", "sidebar", self.h_split.toggle_collapsed, active=lambda: not self.h_split.collapsed),
+        IconButton("##cfg", "settings", self.open_settings, tooltip="Settings"),
+    ],
+    gap=6.0,
+)
+
+def measure_topbar_extra(self) -&gt; float:
+    return self.toolbar.measure_width()
+
+def render_topbar_extra(self) -&gt; None:
+    self.toolbar.render()</code></pre>
+      </section>
+
+      <section id="table">
+        <h2>DataTable</h2>
+        <p>
+          <code>ImGuiListClipper</code>-virtualized table with clickable header sorting, built-in search bar, single/multi-select, alignment, custom cell renderers, and context menus.
+        </p>
+        <pre><code>from imgui_bundle import imgui
+from imgui_kit import Column, DataTable
+
+self.table = DataTable[dict](
+    "##packages",
+    [
+        Column("name", "Package", lambda r: r["name"], width=180),
+        Column("ver", "Version", lambda r: r["version"], width=110),
+        Column("size", "Size", lambda r: r["size"], width=100, align="right"),
+        Column(
+            "status", "Status", lambda r: r["status"], stretch=True,
+            cell_renderer=lambda r, _i: imgui.text_colored(self.theme.green, r["status"]),
+        ),
+    ],
+    row_key=lambda r: r["name"],
+    searchable=True,
+    on_double_click=self.inspect_package,
+)
+
+self.table.render(self.rows)</code></pre>
+      </section>
+
+      <section id="splitter">
+        <h2>SplitPane</h2>
+        <p>Draggable horizontal or vertical split container with collapse support and <code>resized</code> / <code>collapsed_changed</code> signals.</p>
+        <pre><code>from imgui_kit import SplitPane
+
+self.h_split = SplitPane(
+    "##main_split",
+    first=self._render_sidebar,
+    second=self.center_tabs,
+    orientation="horizontal",
+    size=260.0,
+    min_size=180.0,
+    max_size=520.0,
+    on_resize=lambda w: self.settings.set("sidebar_w", int(w)),
+)</code></pre>
+      </section>
+
+      <section id="console">
+        <h2>LogConsole</h2>
+        <p>Thread-safe ring-buffered console with automatic monospace font, virtualized rows, theme log levels, and built-in toolbar.</p>
+        <pre><code>from imgui_kit import LogConsole
+
+self.console = LogConsole("##log", title="Output", max_lines=20000, show_filter=True)
+self.console.append("$ pixi install", level="cmd")
+self.console.append("Environment ready.", level="ok")
+self.console.append("Network timeout.", level="err")
+
+self.console.render(height=220.0)</code></pre>
+      </section>
+
+      <section id="signals">
+        <h2>Signals &amp; Thread-Safe UI Dispatch</h2>
+        <p>
+          Every widget exposes typed <code>Signal</code> attributes. Use <code>emit()</code> on the UI thread or <code>emit_queued()</code> from any background thread — <code>DesktopApp</code> drains queued signals automatically in <code>pre_new_frame()</code>.
+        </p>
+        <pre><code>import threading
+from imgui_kit import Signal
+
+progress_updated: Signal[[float, str]] = Signal()
+
+@progress_updated.connect
+def on_progress(ratio: float, status: str) -&gt; None:
+    print(f"{ratio * 100:.0f}% — {status}")
+
+def worker() -&gt; None:
+    progress_updated.emit_queued(0.75, "Downloading...")
+
+threading.Thread(target=worker, daemon=True).start()</code></pre>
+      </section>
+
+      <section id="themes">
+        <h2>Themes &amp; ThemeConfig</h2>
+        <p>
+          Switch themes safely with <code>self.request_theme("nord")</code>, register custom themes with <code>palette_from_dict()</code> + <code>register_theme()</code>, or pin layout metrics across all 12 themes using <code>ThemeConfig</code>.
+        </p>
+        <pre><code>from imgui_kit import ThemeConfig, palette_from_dict, register_theme
+
+COMPACT = ThemeConfig(
+    window_padding=(8.0, 6.0),
+    frame_padding=(7.0, 3.5),
+    item_spacing=(5.0, 4.0),
+    frame_rounding=4.0,
+)
+
+register_theme(palette_from_dict("midnight", {
+    "bg": "#0F172A", "surface": "#1E293B", "fg": "#F8FAFC", "accent": "#38BDF8",
+}, display_name="Midnight"))</code></pre>
+      </section>
+
+      <section id="fonts-dialogs">
+        <h2>Fonts, Native Dialogs &amp; Settings</h2>
+        <pre><code># Render code/logs with the configured monospace font
+with self.fonts.use_mono():
+    imgui.text_unformatted("print('hello world')")
+
+# Non-blocking native file picker
+self.dialogs.open_file(
+    "Select Config",
+    filters=["TOML / JSON", "*.toml *.json", "All Files", "*.*"],
+    callback=self.on_file_selected,
+)
+
+# Atomic JSON persistence
+self.settings.set("last_project", "/path/to/project")
+self.save_settings()</code></pre>
+      </section>
+
+      <section id="lifecycle">
+        <h2>DesktopApp Lifecycle Hooks</h2>
+        <table>
+          <thead><tr><th>Hook</th><th>When it runs</th></tr></thead>
+          <tbody>
+            <tr><td><code>get_topbar_title()</code></td><td>Visible titlebar text (separate from OS <code>window_title</code>).</td></tr>
+            <tr><td><code>get_ui_language()</code></td><td>Returns <code>"en"</code>, <code>"zh"</code>, or <code>"ja"</code> for localized menus and widgets.</td></tr>
+            <tr><td><code>measure_topbar_left()</code> / <code>render_topbar_left()</code></td><td>Interactive slot immediately after the app title (ideal for <code>TabControl</code> pills).</td></tr>
+            <tr><td><code>measure_topbar_extra()</code> / <code>render_topbar_extra()</code></td><td>Right-aligned slot before Theme / Font / Window controls (ideal for <code>Toolbar</code>).</td></tr>
+            <tr><td><code>on_post_init()</code></td><td>Once after OpenGL/ImGui context init (create <code>GLTexture</code>s here).</td></tr>
+            <tr><td><code>on_pre_new_frame()</code></td><td>Every frame before <code>NewFrame()</code> (after <code>drain_ui_signals()</code>).</td></tr>
+            <tr><td><code>on_theme_changed(theme)</code></td><td>Right after a deferred theme switch is applied.</td></tr>
+            <tr><td><code>on_fonts_reloaded()</code></td><td>Right after a zero-restart live font reload completes.</td></tr>
+            <tr><td><code>is_busy()</code></td><td>Return <code>True</code> to boost from idle FPS to <code>fps_max</code>.</td></tr>
+            <tr><td><code>render_body()</code> / <code>render_modals()</code></td><td>Main UI content and app-specific popups/modals.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="testing">
+        <h2>Headless Visual Screenshot Testing</h2>
+        <pre><code>from imgui_kit import run_screenshot_test
+
+run_screenshot_test(
+    app_factory=MyApp,
+    output_path="artifacts/my_app_dark.png",
+    theme="dark",
+    frames=4,
+)</code></pre>
+      </section>
+
+      <section id="modules">
+        <h2>Module Reference</h2>
+        <table>
+          <thead><tr><th>Module</th><th>Purpose</th></tr></thead>
+          <tbody>
+            <tr><td><code>imgui_kit.app</code></td><td><code>DesktopApp</code> base shell, integrated topbar, lifecycle hooks, async runner.</td></tr>
+            <tr><td><code>imgui_kit.signals</code></td><td>Typed <code>Signal</code> / Slot system with thread-safe <code>emit_queued()</code> and <code>drain_ui_signals()</code>.</td></tr>
+            <tr><td><code>imgui_kit.widgets</code></td><td><code>TabControl</code>, <code>Toolbar</code>, <code>IconButton</code>, <code>DataTable</code>, <code>SplitPane</code>, <code>LogConsole</code>, and low-level helpers.</td></tr>
+            <tr><td><code>imgui_kit.theme</code></td><td><code>ThemePalette</code>, <code>ThemeConfig</code>, 12 trilingual themes, registry, button/tab helpers.</td></tr>
+            <tr><td><code>imgui_kit.fonts</code></td><td><code>FontManager</code>, Windows font discovery, live reload &amp; Font Settings modal.</td></tr>
+            <tr><td><code>imgui_kit.dialogs</code></td><td><code>NativeFileDialogManager</code> non-blocking file/folder pickers.</td></tr>
+            <tr><td><code>imgui_kit.settings</code></td><td><code>AppSettings</code> atomic JSON settings store.</td></tr>
+            <tr><td><code>imgui_kit.gl_texture</code></td><td><code>GLTexture</code> zero-dependency OpenGL 2D RGBA textures.</td></tr>
+            <tr><td><code>imgui_kit.win32</code></td><td><code>NativeFramelessWindow</code> (Aero Snap), Win11 rounded corners/borders, PNG/ICO icons.</td></tr>
+            <tr><td><code>imgui_kit.testing</code></td><td><code>run_screenshot_test</code> and <code>save_rgba_png</code> hidden-window PNG capture.</td></tr>
+          </tbody>
+        </table>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const btn = document.getElementById("themeToggle");
+    btn.addEventListener("click", () => {
+      const light = document.documentElement.getAttribute("data-theme") === "light";
+      document.documentElement.setAttribute("data-theme", light ? "dark" : "light");
+      btn.textContent = light ? "Switch to Light Theme" : "Switch to Dark Theme";
+    });
+    document.querySelectorAll("pre").forEach((pre) => {
+      const copy = document.createElement("button");
+      copy.className = "copy-btn";
+      copy.type = "button";
+      copy.textContent = "Copy";
+      copy.addEventListener("click", async () => {
+        const code = pre.querySelector("code")?.textContent || "";
+        try {
+          await navigator.clipboard.writeText(code);
+          copy.textContent = "Copied!";
+          setTimeout(() => (copy.textContent = "Copy"), 1500);
+        } catch {}
+      });
+      pre.appendChild(copy);
+    });
+  </script>
+</body>
+</html>
