@@ -26,6 +26,7 @@ from .dialogs import NativeFileDialogManager
 from .fonts import FontManager
 from .gl_texture import GLTexture
 from .settings import AppSettings
+from .signals import drain_ui_signals
 from .theme import (
     ThemeConfig,
     ThemePalette,
@@ -37,7 +38,7 @@ from .theme import (
     theme_display_name,
     u32,
 )
-from .widgets import render_theme_picker_popup, tooltip, trim_label
+from .widgets import render_theme_picker_popup, set_ui_context, tooltip, trim_label
 from .win32 import (
     NativeFramelessWindow,
     apply_win11_dark_mode_border,
@@ -301,6 +302,7 @@ class DesktopApp:
 
         self.fonts.poll_dialog()
         self.dialogs.poll()
+        drain_ui_signals()
 
         self.on_pre_new_frame()
 
@@ -328,6 +330,11 @@ class DesktopApp:
             self._icon_handles.clear()
 
     def _internal_render_gui(self) -> None:
+        set_ui_context(
+            theme=self.theme,
+            lang=self.get_ui_language(),
+            fonts=self.fonts,
+        )
         vp = imgui.get_main_viewport()
         imgui.set_next_window_pos(vp.work_pos)
         imgui.set_next_window_size(vp.work_size)

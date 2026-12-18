@@ -1,0 +1,184 @@
+"""Unit tests for imgui_kit.signals and imgui_kit.widgets."""
+
+from __future__ import annotations
+
+import threading
+import unittest
+
+from imgui_kit import (
+    BUILTIN_ICONS,
+    Column,
+    DataTable,
+    IconButton,
+    LogConsole,
+    Signal,
+    SplitPane,
+    TabControl,
+    TabItem,
+    Toolbar,
+    ToolbarButton,
+    ToolbarCombo,
+    clear_ui_signal_queue,
+    drain_ui_signals,
+    render_content,
+    resolve_bool,
+    resolve_text,
+)
+
+
+class SignalTests(unittest.TestCase):
+    def setUp(self) -> None:
+        clear_ui_signal_queue()
+
+    def test_connect_emit_disconnect(self) -> None:
+        sig: Signal[[int, str]] = Signal()
+        seen: list[tuple[int, str]] = []
+
+        @sig.connect
+        def slot_a(n: int, s: str) -> None:
+            seen.append((n, s))
+
+        sig.emit(1, "ok")
+        self.assertEqual(seen, [(1, "ok")])
+
+        sig.disconnect(slot_a)
+        sig.emit(2, "ignored")
+        self.assertEqual(seen, [(1, "ok")])
+
+    def test_disconnect_during_emit_is_safe(self) -> None:
+        sig: Signal[[str]] = Signal()
+        seen: list[str] = []
+
+        def once(msg: str) -> None:
+            seen.append(msg)
+            sig.disconnect(once)
+
+        sig.connect(once)
+        sig.emit("first")
+        sig.emit("second")
+        self.assertEqual(seen, ["first"])
+
+    def test_thread_safe_emit_queued(self) -> None:
+        sig: Signal[[int]] = Signal()
+        received: list[int] = []
+        sig.connect(received.append)
+
+        def worker() -> None:
+            for i in range(5):
+                sig.emit_queued(i)
+
+        t = threading.Thread(target=worker)
+        t.start()
+        t.join()
+
+        self.assertEqual(received, [])
+        count = drain_ui_signals()
+        self.assertEqual(count, 5)
+        self.assertEqual(received, [0, 1, 2, 3, 4])
+
+
+class WidgetLogicTests(unittest.TestCase):
+    def test_render_content_supports_widget_and_callable(self) -> None:
+        calls: list[str] = []
+
+        class MyWidget:
+            def render(self) -> None:
+                calls.append("widget")
+
+        render_content(MyWidget())
+        render_content(lambda: calls.append("fn"))
+        render_content(None)
+        self.assertEqual(calls, ["widget", "fn"])
+        self.assertEqual(resolve_text(lambda: "hi"), "hi")
+        self.assertTrue(resolve_bool(lambda: True))
+
+    def test_tab_control_state_and_signals(self) -> None:
+        events: list[str] = []
+        tabs = TabControl(
+            "##t",
+            [
+                TabItem("a", "Tab A", lambda: None),
+                TabItem("b", lambda: "Tab B", lambda: None, badge=" *"),
+            ],
+            on_change=events.append,
+        )
+        self.assertEqual(tabs.active_key, "a")
+        self.assertEqual(tabs.tabs[1].display_label(), "Tab B *")
+
+        tabs.select("b")
+        self.assertEqual(tabs.active_key, "b")
+        self.assertEqual(events, ["b"])
+
+        tabs.add_tab(TabItem("c", "Tab C", lambda: None), select=True)
+        self.assertEqual(tabs.active_key, "c")
+        self.assertEqual(events, ["b", "c"])
+
+        tabs.remove_tab("c")
+        self.assertEqual(tabs.active_key, "b")
+
+    def test_data_table_filter_and_sort(self) -> None:
+        rows = [
+            {"name": "numpy", "ver": "2.1", "size": 1800},
+            {"name": "flask", "ver": "3.1", "size": 240},
+            {"name": "imgui-bundle", "ver": "1.93", "size": 4500},
+        ]
+        tbl = DataTable[dict](
+            "##pkgs",
+            [
+                Column("name", "Name", lambda r: r["name"]),
+                Column("size", "Size", lambda r: r["size"]),
+            ],
+            row_key=lambda r: r["name"],
+        )
+        tbl.set_search("im")
+        filtered = tbl._filter_rows(rows)
+        self.assertEqual([r["name"] for _, r in filtered], ["imgui-bundle"])
+
+        tbl.set_search("")
+        tbl._sort_col_idx = 1
+        tbl._sort_desc = True
+        sorted_rows = tbl._sort_rows(tbl._filter_rows(rows))
+        self.assertEqual([r["name"] for _, r in sorted_rows], ["imgui-bundle", "numpy", "flask"])
+
+    def test_split_pane_clamp_and_collapse(self) -> None:
+        events: list[tuple[str, object]] = []
+        sp = SplitPane(
+            "##sp",
+            lambda: None,
+            lambda: None,
+            size=250.0,
+            min_size=150.0,
+            max_size=400.0,
+            on_resize=lambda v: events.append(("resize", v)),
+            on_collapsed_changed=lambda c: events.append(("collapse", c)),
+        )
+        sp.pane_size = 999.0
+        self.assertEqual(sp.pane_size, 400.0)
+        sp.toggle_collapsed()
+        self.assertTrue(sp.collapsed)
+        self.assertEqual(events, [("resize", 400.0), ("collapse", True)])
+
+    def test_log_console_thread_safe_and_ring_buffer(self) -> None:
+        cleared = []
+        con = LogConsole("##c", max_lines=100, on_clear=lambda: cleared.append(True))
+        con.append("line 1\nline 2", "ok")
+        self.assertEqual(len(con), 2)
+        self.assertEqual(con.get_text(), "line 1\nline 2")
+        con.clear()
+        self.assertEqual(len(con), 0)
+        self.assertEqual(cleared, [True])
+
+    def test_toolbar_and_builtin_icons(self) -> None:
+        for name in ("folder", "clock", "layers", "refresh", "sidebar", "console", "settings", "play", "stop"):
+            self.assertIn(name, BUILTIN_ICONS)
+        tb = Toolbar([
+            ToolbarCombo("##cb", lambda: ["a", "b"], lambda: 0),
+            IconButton("##ib", "refresh"),
+            "|",
+            ToolbarButton("##tb", "Run"),
+        ])
+        self.assertEqual(len(tb.items), 4)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,4 +1,4 @@
-"""Reusable Dear ImGui widgets & helpers shared across workspace apps."""
+"""Reusable Dear ImGui low-level widget helpers shared across workspace apps."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import Callable
 
 from imgui_bundle import imgui
 
-from .theme import ThemePalette, list_themes, normalize_lang, theme_display_name, u32
+from ..theme import ThemePalette, list_themes, normalize_lang, theme_display_name, u32
 
 
 def trim_label(text: str, max_w: float) -> str:
@@ -75,7 +75,7 @@ def int_stepper(
     fast_step: int = 10,
     width: float = 110.0,
 ) -> tuple[bool, int]:
-    """Keyboard-friendly integer stepper with Up/Down/Left/Right + Shift fast step."""
+    """Keyboard-friendly integer stepper with Up/Down + Shift fast step + mouse wheel."""
     imgui.set_next_item_width(width)
     changed, new_val = imgui.input_int(label_id, int(value), step, fast_step)
     active = imgui.is_item_active()
@@ -131,7 +131,7 @@ def render_theme_picker_popup(
     dot_r = 5.0
     dot_x0 = 12.0
     dot_step = 13.0
-    text_offset_x = dot_x0 + dot_step * 2.0 + dot_r + 12.0  # guaranteed clear gap after 3rd dot
+    text_offset_x = dot_x0 + dot_step * 2.0 + dot_r + 12.0
     labels = {t.name: theme_display_name(t, lang_code) for t in themes}
     max_lbl_w = max((imgui.calc_text_size(lbl).x for lbl in labels.values()), default=180.0)
     row_w = max(220.0, text_offset_x + max_lbl_w + 30.0)
@@ -158,7 +158,6 @@ def render_theme_picker_popup(
             dl.add_text(imgui.ImVec2(p0.x + text_offset_x, ty), text_u32, labels[t.name])
 
             if selected:
-                # Crisp vector checkmark on the right
                 kx = p0.x + row_w - 16.0
                 dl.add_line(imgui.ImVec2(kx - 4.0, cy), imgui.ImVec2(kx - 1.0, cy + 3.5), accent_u32, 1.8)
                 dl.add_line(imgui.ImVec2(kx - 1.0, cy + 3.5), imgui.ImVec2(kx + 5.0, cy - 4.0), accent_u32, 1.8)
@@ -186,17 +185,7 @@ def draw_editor_line_highlight(editor, theme: ThemePalette) -> None:
         p0 = imgui.ImVec2(win_pos.x, line_pos.y)
         p1 = imgui.ImVec2(win_pos.x + win_w, line_pos.y + line_h)
         dl.add_rect_filled(p0, p1, u32(theme.editor_line_fill))
-        dl.add_line(
-            imgui.ImVec2(p0.x, p0.y),
-            imgui.ImVec2(p1.x, p0.y),
-            u32(theme.editor_line_edge),
-            1.0,
-        )
-        dl.add_line(
-            imgui.ImVec2(p0.x, p1.y),
-            imgui.ImVec2(p1.x, p1.y),
-            u32(theme.editor_line_edge),
-            1.0,
-        )
+        dl.add_line(imgui.ImVec2(p0.x, p0.y), imgui.ImVec2(p1.x, p0.y), u32(theme.editor_line_edge), 1.0)
+        dl.add_line(imgui.ImVec2(p0.x, p1.y), imgui.ImVec2(p1.x, p1.y), u32(theme.editor_line_edge), 1.0)
     except Exception:
         pass
