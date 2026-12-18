@@ -17,6 +17,14 @@
       --accent-soft: rgba(59, 130, 246, 0.14);
       --green: #34d399;
       --code-bg: #111620;
+      --tok-kw: #c792ea;
+      --tok-str: #a5d6ff;
+      --tok-com: #6e7f99;
+      --tok-num: #f78c6c;
+      --tok-fn: #82aaff;
+      --tok-cls: #ffcb6b;
+      --tok-dec: #34d399;
+      --tok-bi: #7dd3fc;
     }
     [data-theme="light"] {
       --bg: #f8fafc;
@@ -29,6 +37,14 @@
       --accent-soft: rgba(37, 99, 235, 0.10);
       --green: #059669;
       --code-bg: #f1f5f9;
+      --tok-kw: #8250df;
+      --tok-str: #0a3069;
+      --tok-com: #6e7781;
+      --tok-num: #b35900;
+      --tok-fn: #0550ae;
+      --tok-cls: #953800;
+      --tok-dec: #116329;
+      --tok-bi: #0284c7;
     }
     * { box-sizing: border-box; }
     html { scroll-behavior: smooth; }
@@ -191,6 +207,14 @@
       border-radius: 5px;
     }
     pre code { background: none; padding: 0; }
+    .tok-kw { color: var(--tok-kw); font-weight: 500; }
+    .tok-str { color: var(--tok-str); }
+    .tok-com { color: var(--tok-com); font-style: italic; }
+    .tok-num { color: var(--tok-num); }
+    .tok-fn { color: var(--tok-fn); }
+    .tok-cls { color: var(--tok-cls); }
+    .tok-dec { color: var(--tok-dec); }
+    .tok-bi { color: var(--tok-bi); }
     .copy-btn {
       position: absolute;
       top: 10px;
@@ -287,7 +311,7 @@
 
       <section id="install">
         <h2>Installation</h2>
-        <pre><code>pip install git+https://github.com/ruoyu0088/imgui-kit.git</code></pre>
+        <pre><code class="lang-bash">pip install git+https://github.com/ruoyu0088/imgui-kit.git</code></pre>
         <p>Requirements: Python <code>&gt;= 3.10</code>, <code>imgui-bundle &gt;= 1.93</code>, Windows 10 / 11.</p>
       </section>
 
@@ -557,15 +581,91 @@ run_screenshot_test(
       document.documentElement.setAttribute("data-theme", light ? "dark" : "light");
       btn.textContent = light ? "Switch to Light Theme" : "Switch to Dark Theme";
     });
+
+    function escapeHtml(s) {
+      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    const PY_KEYWORDS = new Set([
+      "False", "None", "True", "and", "as", "assert", "async", "await", "break",
+      "class", "continue", "def", "del", "elif", "else", "except", "finally",
+      "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal",
+      "not", "or", "pass", "raise", "return", "try", "while", "with", "yield",
+    ]);
+    const PY_BUILTINS = new Set([
+      "self", "super", "print", "len", "int", "float", "str", "bool", "dict",
+      "list", "set", "tuple", "object", "range", "enumerate",
+    ]);
+    const PY_TOKEN_RE = /(#[^\n]*)|([frbuFRBU]{0,2}(?:"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'))|(@[A-Za-z_][\w.]*)|(\b\d+(?:\.\d+)?\b)|(\b[A-Za-z_]\w*\b)/g;
+
+    function highlightPython(src) {
+      let out = "";
+      let last = 0;
+      let prevKw = "";
+      for (const m of src.matchAll(PY_TOKEN_RE)) {
+        out += escapeHtml(src.slice(last, m.index));
+        const [full, com, str, dec, num, ident] = m;
+        if (com) {
+          out += `<span class="tok-com">${escapeHtml(com)}</span>`;
+        } else if (str) {
+          out += `<span class="tok-str">${escapeHtml(str)}</span>`;
+        } else if (dec) {
+          out += `<span class="tok-dec">${escapeHtml(dec)}</span>`;
+        } else if (num) {
+          out += `<span class="tok-num">${escapeHtml(num)}</span>`;
+        } else if (ident) {
+          if (PY_KEYWORDS.has(ident)) {
+            out += `<span class="tok-kw">${ident}</span>`;
+            prevKw = ident === "def" || ident === "class" ? ident : "";
+          } else if (prevKw === "def") {
+            out += `<span class="tok-fn">${ident}</span>`;
+            prevKw = "";
+          } else if (prevKw === "class") {
+            out += `<span class="tok-cls">${ident}</span>`;
+            prevKw = "";
+          } else if (PY_BUILTINS.has(ident)) {
+            out += `<span class="tok-bi">${ident}</span>`;
+            prevKw = "";
+          } else if (/^[A-Z][A-Za-z0-9_]*$/.test(ident)) {
+            out += `<span class="tok-cls">${ident}</span>`;
+            prevKw = "";
+          } else {
+            const nextCh = src[m.index + full.length];
+            if (nextCh === "(") {
+              out += `<span class="tok-fn">${ident}</span>`;
+            } else {
+              out += ident;
+            }
+            prevKw = "";
+          }
+        }
+        last = m.index + full.length;
+      }
+      return out + escapeHtml(src.slice(last));
+    }
+
+    function highlightBash(src) {
+      return escapeHtml(src)
+        .replace(/^(\s*)(pip|git|python|cd)\b/gm, '$1<span class="tok-fn">$2</span>')
+        .replace(/(\binstall\b|\bclone\b)/g, '<span class="tok-kw">$1</span>')
+        .replace(/(git\+https?:\/\/\S+|https?:\/\/\S+)/g, '<span class="tok-str">$1</span>');
+    }
+
     document.querySelectorAll("pre").forEach((pre) => {
+      const codeEl = pre.querySelector("code");
+      const raw = codeEl ? codeEl.textContent : "";
+      if (codeEl) {
+        codeEl.innerHTML = codeEl.classList.contains("lang-bash")
+          ? highlightBash(raw)
+          : highlightPython(raw);
+      }
       const copy = document.createElement("button");
       copy.className = "copy-btn";
       copy.type = "button";
       copy.textContent = "Copy";
       copy.addEventListener("click", async () => {
-        const code = pre.querySelector("code")?.textContent || "";
         try {
-          await navigator.clipboard.writeText(code);
+          await navigator.clipboard.writeText(raw);
           copy.textContent = "Copied!";
           setTimeout(() => (copy.textContent = "Copy"), 1500);
         } catch {}
