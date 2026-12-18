@@ -49,10 +49,12 @@ def tooltip(text: str) -> None:
 
 
 def copy_text(text: str) -> None:
+    """Copy ``text`` to the system clipboard via ImGui."""
     imgui.set_clipboard_text(text)
 
 
 def open_in_explorer(path: str) -> None:
+    """Open ``path`` in the platform file manager (Windows Explorer / Finder / xdg-open)."""
     if not path:
         return
     try:

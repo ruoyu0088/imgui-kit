@@ -89,6 +89,7 @@ class DataTable(Generic[T]):
 
     @property
     def editable(self) -> bool:
+        """Whether inline cell editing is currently enabled."""
         return self._editable
 
     @editable.setter
@@ -134,16 +135,20 @@ class DataTable(Generic[T]):
 
     @property
     def selected_keys(self) -> set[str]:
+        """Return a copy of the currently selected row key set."""
         return set(self._selected)
 
     @property
     def search_query(self) -> str:
+        """Current search filter string."""
         return self._search
 
     def set_search(self, query: str) -> None:
+        """Programmatically update the search filter string."""
         self._search = str(query)
 
     def clear_selection(self) -> None:
+        """Clear all selected rows and emit ``selection_changed([])``."""
         if self._selected:
             self._selected.clear()
             self.selection_changed.emit([])
@@ -197,6 +202,7 @@ class DataTable(Generic[T]):
         theme: ThemePalette | None = None,
         lang: str | None = None,
     ) -> None:
+        """Render the optional search bar and virtualized, sortable, optionally editable table."""
         th = current_theme(theme)
         lc = current_lang(lang)
         tr = _TABLE_I18N.get(lc, _TABLE_I18N["zh"])

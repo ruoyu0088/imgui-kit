@@ -15,6 +15,7 @@ from .form import SearchInput
 
 @dataclass
 class TreeNode:
+    """Hierarchical node rendered inside a ``TreeView``."""
     key: str
     label: TextOrFn
     children: list["TreeNode"] = field(default_factory=list)
@@ -50,9 +51,11 @@ class TreeView:
 
     @property
     def selected_key(self) -> str:
+        """Key of the currently selected tree node."""
         return self._selected_key
 
     def select(self, key: str) -> None:
+        """Programmatically select a tree node by ``key``."""
         self._selected_key = str(key)
 
     def _matches(self, node: TreeNode, q: str) -> bool:
@@ -110,6 +113,7 @@ class TreeView:
         bordered: bool = True,
         theme: ThemePalette | None = None,
     ) -> None:
+        """Render the optional search bar and hierarchical tree view."""
         th = current_theme(theme)
         tree_h = float(height)
         if self.searchable:

@@ -96,6 +96,7 @@ class GLTexture:
         self.update_from_rgba(rgba.tobytes(), w, h)
 
     def destroy(self) -> None:
+        """Release the underlying OpenGL texture handle."""
         if self.tex_id:
             tex = ctypes.c_uint(self.tex_id)
             try:

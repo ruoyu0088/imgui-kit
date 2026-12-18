@@ -55,6 +55,7 @@ class PathPicker:
 
     @property
     def value(self) -> str:
+        """Current selected file or folder path string."""
         return self._value
 
     @value.setter
@@ -93,6 +94,7 @@ class PathPicker:
             mgr.open_file(title, start, self.filters, self._on_dialog_result)
 
     def render(self, *, width: float = 0.0, lang: str | None = None) -> bool:
+        """Render the path input field, native Browse button, and optional Open button."""
         lc = current_lang(lang)
         tr = _PATH_I18N.get(lc, _PATH_I18N["zh"])
         st = imgui.get_style()

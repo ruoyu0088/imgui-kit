@@ -132,6 +132,7 @@ class SearchInput:
 
     @property
     def value(self) -> str:
+        """Current search query string."""
         return self._value
 
     @value.setter
@@ -142,9 +143,11 @@ class SearchInput:
             self.changed.emit(s)
 
     def clear(self) -> None:
+        """Clear the search input and emit ``changed('')`` if non-empty."""
         self.value = ""
 
     def render(self, *, width: float = -1.0, theme: ThemePalette | None = None, lang: str | None = None) -> bool:
+        """Render the search box with magnifying-glass icon and auto clear button."""
         th = current_theme(theme)
         tr = _FORM_I18N.get(current_lang(lang), _FORM_I18N["zh"])
         frame_h = imgui.get_frame_height()
@@ -236,6 +239,7 @@ class ColorPickerButton:
 
     @property
     def rgba(self) -> tuple[float, float, float, float]:
+        """Current color as a normalized ``(r, g, b, a)`` float tuple in ``0.0..1.0``."""
         return self._rgba
 
     @rgba.setter
@@ -247,10 +251,12 @@ class ColorPickerButton:
 
     @property
     def hex(self) -> str:
+        """Current color formatted as ``#RRGGBB`` (or ``#RRGGBBAA`` when ``alpha=True``)."""
         r, g, b, a = [max(0, min(255, int(round(v * 255)))) for v in self._rgba]
         return f"#{r:02X}{g:02X}{b:02X}{a:02X}" if self.alpha else f"#{r:02X}{g:02X}{b:02X}"
 
     def render(self, *, theme: ThemePalette | None = None) -> bool:
+        """Render the color swatch button, optional hex label, and picker popup."""
         th = current_theme(theme)
         lbl = resolve_text(self.label) if self.label else ""
         if lbl:

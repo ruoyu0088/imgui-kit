@@ -43,6 +43,7 @@ class AppSettings:
         self.load()
 
     def load(self) -> dict[str, Any]:
+        """Load settings from the JSON file on disk, falling back to defaults."""
         if self.path and os.path.isfile(self.path):
             try:
                 with open(self.path, "r", encoding="utf-8") as f:
@@ -54,6 +55,7 @@ class AppSettings:
         return self.data
 
     def save(self) -> bool:
+        """Atomically write current settings to the JSON file on disk."""
         if not self.path:
             return False
         try:
@@ -69,12 +71,15 @@ class AppSettings:
             return False
 
     def get(self, key: str, default: Any = None) -> Any:
+        """Return the stored setting value for ``key`` or ``default`` if absent."""
         return self.data.get(key, default)
 
     def set(self, key: str, value: Any) -> None:
+        """Set ``key`` to ``value`` in memory (call ``save()`` to persist)."""
         self.data[key] = value
 
     def update(self, mapping: dict[str, Any]) -> None:
+        """Merge multiple key-value pairs into the in-memory settings dictionary."""
         self.data.update(mapping)
 
     def __getitem__(self, key: str) -> Any:

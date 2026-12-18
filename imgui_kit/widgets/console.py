@@ -25,6 +25,7 @@ _CONSOLE_I18N: dict[str, dict[str, str]] = {
 
 @dataclass(slots=True)
 class LogEntry:
+    """Single timestamp-free log line with semantic severity level."""
     text: str
     level: LogLevel = "info"
 
@@ -77,12 +78,14 @@ class LogConsole:
                 self._scroll_to_bottom = True
 
     def clear(self) -> None:
+        """Clear all buffered log entries and emit the ``cleared`` signal."""
         with self._lock:
             self._lines.clear()
             self._version += 1
         self.cleared.emit()
 
     def get_text(self) -> str:
+        """Return all buffered log lines joined by newlines."""
         with self._lock:
             return "\n".join(e.text for e in self._lines)
 
@@ -111,6 +114,7 @@ class LogConsole:
         lang: str | None = None,
         bordered: bool = True,
     ) -> None:
+        """Render the optional toolbar and selectable or color-coded virtualized log view."""
         th = current_theme(theme)
         lc = current_lang(lang)
         tr = _CONSOLE_I18N.get(lc, _CONSOLE_I18N["zh"])

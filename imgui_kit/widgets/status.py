@@ -47,11 +47,13 @@ class StatusBadge:
         self.tooltip_text = tooltip
 
     def measure_width(self) -> float:
+        """Return the horizontal pixel width needed to render this badge."""
         txt = resolve_text(self.text)
         dot_w = 14.0 if self.show_dot else 0.0
         return imgui.calc_text_size(txt).x + dot_w + 18.0
 
     def render(self, *, theme: ThemePalette | None = None) -> None:
+        """Render the semantic status pill with optional colored indicator dot."""
         th = current_theme(theme)
         txt = resolve_text(self.text)
         tone = _resolve_tone(self.tone)
@@ -99,14 +101,17 @@ class StatusBar:
         self.progress = progress
 
     def measure_height(self) -> float:
+        """Return the recommended vertical height in pixels for the status bar."""
         st = imgui.get_style()
         return imgui.get_text_line_height() + st.window_padding.y * 1.6 + 2.0
 
     def set_status(self, text: str, tone: BadgeTone = "muted") -> None:
+        """Update the left-hand status message text and semantic tone."""
         self.text = text
         self.tone = tone
 
     def render(self, *, height: float = 0.0, theme: ThemePalette | None = None) -> None:
+        """Render the footer status bar with left message, optional progress bar, and right slots."""
         th = current_theme(theme)
         h = height if height > 0.0 else self.measure_height()
         no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse

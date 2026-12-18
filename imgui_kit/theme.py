@@ -39,6 +39,7 @@ def blend_vec4(c1: imgui.ImVec4, c2: imgui.ImVec4, t: float) -> imgui.ImVec4:
 
 
 def with_alpha(c: imgui.ImVec4, a: float) -> imgui.ImVec4:
+    """Return a copy of ``col`` with its alpha channel replaced by ``alpha``."""
     return imgui.ImVec4(c.x, c.y, c.z, max(0.0, min(1.0, float(a))))
 
 
@@ -53,6 +54,7 @@ def contrast_text(bg: imgui.ImVec4) -> imgui.ImVec4:
 
 
 def u32(c: imgui.ImVec4) -> int:
+    """Convert an ``ImVec4`` color into a packed ImGui ``ImU32`` integer."""
     return imgui.get_color_u32(c)
 
 
@@ -216,6 +218,7 @@ def coerce_theme_config(config: ThemeConfig | Mapping[str, Any] | None) -> Theme
 
 @dataclass(frozen=True)
 class ThemePalette:
+    """Complete color palette and style descriptor for an ``imgui-kit`` theme."""
     name: str
     display_name: str
     is_dark: bool
@@ -290,57 +293,71 @@ class ThemePalette:
 
     @property
     def is_light(self) -> bool:
+        """Return ``True`` when this palette is a light theme."""
         return not self.is_dark
 
     # Common convenience aliases used across apps
     @property
     def bg(self) -> imgui.ImVec4:
+        """Alias for ``window_bg``."""
         return self.window_bg
 
     @property
     def surface(self) -> imgui.ImVec4:
+        """Alias for ``card_bg``."""
         return self.card_bg
 
     @property
     def text_dim(self) -> imgui.ImVec4:
+        """Alias for ``text_muted``."""
         return self.text_muted
 
     @property
     def success(self) -> imgui.ImVec4:
+        """Alias for ``green``."""
         return self.green
 
     @property
     def warning(self) -> imgui.ImVec4:
+        """Alias for ``amber``."""
         return self.amber
 
     @property
     def danger(self) -> imgui.ImVec4:
+        """Alias for ``red``."""
         return self.red
 
     @property
     def danger_hover(self) -> imgui.ImVec4:
+        """Alias for ``red_hover``."""
         return self.red_hover
 
     @property
     def danger_active(self) -> imgui.ImVec4:
+        """Alias for ``red_active``."""
         return self.red_active
 
     @property
     def info(self) -> imgui.ImVec4:
+        """Alias for ``cyan``."""
         return self.cyan
 
     @property
     def gold(self) -> imgui.ImVec4:
+        """Alias for ``amber``."""
         return self.amber
 
     @property
     def log_bg(self) -> imgui.ImVec4:
+        """Alias for ``stats_bg``."""
         return self.stats_bg
 
     def u32(self, color: imgui.ImVec4) -> int:
+        """Convert an ``ImVec4`` color to packed ``ImU32``."""
         return imgui.get_color_u32(color)
 
     def apply(self, config: ThemeConfig | Mapping[str, Any] | None = None) -> None:
+        """Apply this palette (and optional ``ThemeConfig`` overrides) to the active ImGui style."""
         style = imgui.get_style()
         if self.is_dark:
             imgui.style_colors_dark(style)
@@ -1271,6 +1288,7 @@ def colored_button(
     active: imgui.ImVec4,
     text: imgui.ImVec4 | None = None,
 ):
+    """Context manager pushing custom button background, hover, active, and text colors."""
     n = 3
     imgui.push_style_color(imgui.Col_.button, bg)
     imgui.push_style_color(imgui.Col_.button_hovered, hover)
@@ -1286,30 +1304,35 @@ def colored_button(
 
 @contextmanager
 def accent_button(theme: ThemePalette):
+    """Context manager styling buttons with the theme's primary accent color."""
     with colored_button(theme.accent, theme.accent_hover, theme.accent_active, theme.text_on_accent):
         yield
 
 
 @contextmanager
 def success_button(theme: ThemePalette):
+    """Context manager styling buttons with the theme's success/green color."""
     with colored_button(theme.green, theme.green_hover, theme.green_active, theme.text_on_success):
         yield
 
 
 @contextmanager
 def danger_button(theme: ThemePalette):
+    """Context manager styling buttons with the theme's danger/red color."""
     with colored_button(theme.red, theme.red_hover, theme.red_active, theme.text_on_danger):
         yield
 
 
 @contextmanager
 def purple_button(theme: ThemePalette):
+    """Context manager styling buttons with the theme's purple accent color."""
     with colored_button(theme.purple, theme.purple_hover, theme.purple, contrast_text(theme.purple)):
         yield
 
 
 @contextmanager
 def teal_button(theme: ThemePalette):
+    """Context manager styling buttons with the theme's teal accent color."""
     with colored_button(theme.teal, theme.teal_hover, theme.teal, contrast_text(theme.teal)):
         yield
 

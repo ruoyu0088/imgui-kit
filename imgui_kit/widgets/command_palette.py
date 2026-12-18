@@ -20,6 +20,7 @@ _PAL_I18N: dict[str, dict[str, str]] = {
 
 @dataclass
 class CommandItem:
+    """Single executable entry displayed inside a ``CommandPalette``."""
     id: str
     title: TextOrFn
     action: Callable[[], None]
@@ -57,18 +58,22 @@ class CommandPalette:
             self.executed.connect(on_execute)
 
     def add_command(self, item: CommandItem) -> None:
+        """Append a ``CommandItem`` to the palette."""
         self.commands.append(item)
 
     def set_commands(self, items: Sequence[CommandItem]) -> None:
+        """Replace all registered commands in the palette."""
         self.commands = list(items)
 
     def open(self) -> None:
+        """Open the command palette popup and reset the search query."""
         self._open_requested = True
         self._query = ""
         self._selected_idx = 0
         self._focus_input = True
 
     def filter_commands(self, query: str) -> list[CommandItem]:
+        """Return all commands matching every whitespace-separated token in ``query``."""
         q = query.strip().lower()
         if not q:
             return list(self.commands)
@@ -81,6 +86,7 @@ class CommandPalette:
         return out
 
     def render(self, *, theme: ThemePalette | None = None, lang: str | None = None) -> None:
+        """Handle ``Ctrl+K`` and render the command palette modal when open."""
         io = imgui.get_io()
         if (
             self.ctrl_k_shortcut

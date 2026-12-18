@@ -28,6 +28,7 @@ class TabItem:
     disabled: BoolOrFn = False
 
     def display_label(self) -> str:
+        """Return the resolved tab label concatenated with any resolved badge."""
         lbl = resolve_text(self.label)
         b = resolve_text(self.badge)
         return f"{lbl}{b}" if b else lbl
@@ -65,10 +66,12 @@ class TabControl:
 
     @property
     def tabs(self) -> list[TabItem]:
+        """List of registered ``TabItem`` objects."""
         return self._tabs
 
     @property
     def active_key(self) -> str:
+        """Key of the currently active tab."""
         self._ensure_valid_active()
         return self._active_key
 
@@ -89,11 +92,13 @@ class TabControl:
                 self.changed.emit(key)
 
     def add_tab(self, tab: TabItem, *, select: bool = False) -> None:
+        """Append a ``TabItem`` and optionally select it immediately."""
         self._tabs.append(tab)
         if select or not self._active_key:
             self.select(tab.key)
 
     def remove_tab(self, key: str) -> None:
+        """Remove the tab with ``key`` and select an adjacent tab if it was active."""
         idx = next((i for i, t in enumerate(self._tabs) if t.key == key), -1)
         if idx < 0:
             return
@@ -108,6 +113,7 @@ class TabControl:
                 self._active_key = ""
 
     def active_tab(self) -> TabItem | None:
+        """Return the currently active ``TabItem`` or ``None`` if empty."""
         self._ensure_valid_active()
         for t in self._tabs:
             if t.key == self._active_key:

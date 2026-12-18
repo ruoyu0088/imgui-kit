@@ -113,6 +113,7 @@ class CodeEditor:
 
     @property
     def text(self) -> str:
+        """Current full text content of the editor."""
         return self._editor.get_text()
 
     @text.setter
@@ -120,6 +121,7 @@ class CodeEditor:
         self.set_text(value, mark_clean=False)
 
     def set_text(self, value: str, *, mark_clean: bool = True) -> None:
+        """Replace the editor text, optionally marking the buffer clean."""
         norm = str(value).replace("\r\n", "\n")
         self._editor.set_text(norm)
         self._last_text = norm
@@ -131,9 +133,11 @@ class CodeEditor:
 
     @property
     def is_dirty(self) -> bool:
+        """Return ``True`` if the current text differs from the last clean/saved snapshot."""
         return self._dirty
 
     def mark_clean(self) -> None:
+        """Mark the current editor contents as clean (clears ``is_dirty``)."""
         cur = self._editor.get_text()
         self._original_text = cur
         self._last_text = cur
@@ -141,6 +145,7 @@ class CodeEditor:
 
     @property
     def read_only(self) -> bool:
+        """Whether the editor is currently read-only."""
         return bool(self._editor.is_read_only_enabled())
 
     @read_only.setter
@@ -149,10 +154,12 @@ class CodeEditor:
 
     @property
     def file_path(self) -> Path | None:
+        """Path of the currently loaded or saved file, if any."""
         return self._file_path
 
     @property
     def language(self) -> str:
+        """Name of the active syntax highlighting language."""
         return self._language_name
 
     def set_language(self, name: str) -> bool:
@@ -198,13 +205,16 @@ class CodeEditor:
         return target
 
     def open_find_replace(self) -> None:
+        """Open the built-in Find & Replace bar inside the editor."""
         self._editor.open_find_replace_window()
 
     def undo(self) -> None:
+        """Undo the last edit if available."""
         if self._editor.can_undo():
             self._editor.undo()
 
     def redo(self) -> None:
+        """Redo the last undone edit if available."""
         if self._editor.can_redo():
             self._editor.redo()
 
@@ -261,6 +271,7 @@ class CodeEditor:
         theme: ThemePalette | None = None,
         lang: str | None = None,
     ) -> None:
+        """Render the optional toolbar, syntax-highlighted editor surface, and current-line highlight."""
         th = current_theme(theme)
         lc = current_lang(lang)
         tr = _EDITOR_I18N.get(lc, _EDITOR_I18N["zh"])

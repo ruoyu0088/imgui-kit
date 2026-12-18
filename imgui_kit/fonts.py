@@ -28,6 +28,7 @@ except Exception:
 
 @dataclass
 class FontEntry:
+    """Metadata describing an installed Windows font file."""
     name: str
     path: str
     is_mono: bool
@@ -232,27 +233,33 @@ class FontManager:
         return False
 
     def pop_mono(self) -> None:
+        """Pop the monospace font previously pushed via ``push_mono()``."""
         if self.mono_font is not None:
             imgui.pop_font()
 
     @property
     def ui_font_size(self) -> float:
+        """Current UI font size in pixels."""
         return self.ui_size
 
     @property
     def mono_font_size(self) -> float:
+        """Current monospace font size in pixels."""
         return self.mono_size
 
     def system_fonts(self) -> list[FontEntry]:
+        """Return the cached list of discovered Windows system fonts."""
         if not self._catalog:
             self._catalog = discover_windows_fonts()
         return self._catalog
 
     def refresh_system_fonts(self) -> list[FontEntry]:
+        """Re-scan Windows font directories and refresh the font catalog."""
         self._catalog = discover_windows_fonts()
         return self._catalog
 
     def request_update(self, ui_path: str, ui_size: float, mono_path: str, mono_size: float) -> None:
+        """Update UI/monospace font paths and sizes and schedule a live reload on the next frame."""
         self.ui_path = ui_path if (ui_path and os.path.isfile(ui_path)) else _first_existing(_DEFAULT_UI_CANDIDATES)
         self.ui_size = max(11.0, min(32.0, float(ui_size)))
         self.mono_path = mono_path if (mono_path and os.path.isfile(mono_path)) else _first_existing(_DEFAULT_MONO_CANDIDATES)
@@ -260,6 +267,7 @@ class FontManager:
         self.request_reload()
 
     def request_reload(self) -> None:
+        """Schedule a deferred font atlas reload to run in ``pre_new_frame``."""
         self._pending_reload = True
 
     def process_pending_reload(self) -> bool:
@@ -271,6 +279,7 @@ class FontManager:
         return True
 
     def open_modal(self) -> None:
+        """Open the built-in Font Settings modal dialog."""
         if not self._catalog:
             self._catalog = discover_windows_fonts()
         self._draft_ui_path = self.ui_path
@@ -280,9 +289,11 @@ class FontManager:
         self.modal_open = True
 
     def is_dialog_active(self) -> bool:
+        """Return ``True`` while the native font file browser dialog is open."""
         return self._file_dialog is not None
 
     def poll_dialog(self) -> None:
+        """Poll the non-blocking font file dialog and apply any chosen path to draft state."""
         if self._file_dialog is not None and self._file_dialog.ready(0):
             res = self._file_dialog.result()
             self._file_dialog = None
@@ -295,6 +306,7 @@ class FontManager:
                         self._draft_mono_path = chosen
 
     def render_modal(self, on_applied: Callable[[], None] | None = None) -> None:
+        """Render the built-in Font Settings modal dialog when open."""
         if self.modal_open:
             imgui.open_popup("字体设置##imgui_kit_font_modal")
             self.modal_open = False

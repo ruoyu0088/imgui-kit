@@ -538,30 +538,38 @@ class ImGuiKitDemoApp(DesktopApp):
 
     # ---- DesktopApp hooks ----
     def get_ui_language(self) -> str:
+        """Return the currently selected demo UI language code."""
         return _LANG_CODES[self._lang_idx]
 
     def is_busy(self) -> bool:
+        """Return ``True`` while a simulated worker or progress modal is active."""
         return self._worker_running or self.busy_modal.active
 
     def on_post_init(self) -> None:
+        """Initialize the default procedural preview image after GL context creation."""
         self._apply_preview_pattern("gradient")
 
     def on_theme_changed(self, theme: ThemePalette) -> None:
+        """Log theme switches to the demo console."""
         self.console.append(f"Theme switched -> {theme.name} ({theme_display_name(theme, self.get_ui_language())})", "ok")
 
     def on_fonts_reloaded(self) -> None:
+        """Log font reload events to the demo console."""
         self.console.append(
             f"Fonts reloaded -> UI {self.fonts.ui_size:.0f}px / Mono {self.fonts.mono_size:.0f}px",
             "ok",
         )
 
     def on_before_exit(self) -> None:
+        """Release the preview GPU texture before shutdown."""
         self.preview.destroy()
 
     def measure_topbar_left(self) -> float:
+        """Return the width reserved for the demo pill tabs in the title bar."""
         return 14.0 + self.main_tabs.measure_tabs("pills", gap=6.0)
 
     def render_topbar_left(self) -> None:
+        """Render the separator and pill tab strip in the left title bar slot."""
         frame_h = imgui.get_frame_height()
         p_sep = imgui.get_cursor_screen_pos()
         dl = imgui.get_window_draw_list()
@@ -576,12 +584,15 @@ class ImGuiKitDemoApp(DesktopApp):
         self.main_tabs.render_tabs("pills", gap=6.0)
 
     def measure_topbar_extra(self) -> float:
+        """Return the width of the right-side demo toolbar."""
         return self.topbar_toolbar.measure_width()
 
     def render_topbar_extra(self) -> None:
+        """Render the right-side demo toolbar in the title bar."""
         self.topbar_toolbar.render()
 
     def render_body(self) -> None:
+        """Render the vertical split body, F1 shortcut trigger, and bottom status bar."""
         if not imgui.get_io().want_text_input and imgui.is_key_pressed(imgui.Key.f1, False):
             self.shortcuts_modal.open()
         sb_h = self.statusbar.measure_height()
@@ -590,6 +601,7 @@ class ImGuiKitDemoApp(DesktopApp):
         self.statusbar.render(height=sb_h)
 
     def render_modals(self) -> None:
+        """Render all active demo modals and the command palette."""
         self.msg.render()
         self.custom_modal.render()
         self.busy_modal.render()
@@ -920,6 +932,7 @@ def run_demo(*, theme: str = "dark", lang: str = "zh") -> None:
 
 
 def main() -> None:
+    """CLI entry point for ``python -m imgui_kit.demo`` and ``imgui-kit-demo``."""
     parser = argparse.ArgumentParser(description="Interactive showcase for imgui-kit.")
     parser.add_argument("--theme", default="dark", help="Initial theme name (e.g. dark, light, nord, dracula)")
     parser.add_argument("--lang", default="zh", choices=_LANG_CODES, help="Initial UI language (zh, en, ja)")

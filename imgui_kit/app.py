@@ -199,29 +199,37 @@ class DesktopApp:
         self.settings.save()
 
     def request_exit(self) -> None:
+        """Request graceful termination of the application event loop."""
         if self.runner_params is not None:
             self.runner_params.app_shall_exit = True
 
     # ---- Subclass hooks ----
     def on_post_init(self) -> None:
+        """Lifecycle hook called once after the OpenGL/ImGui context is initialized."""
         pass
 
     def on_pre_new_frame(self) -> None:
+        """Lifecycle hook called every frame before ``NewFrame()`` and after draining queued UI signals."""
         pass
 
     def on_before_exit(self) -> None:
+        """Lifecycle hook called during shutdown before textures, icons, and Win32 hooks are released."""
         pass
 
     def on_theme_changed(self, theme: ThemePalette) -> None:
+        """Lifecycle hook called immediately after a deferred theme switch is applied."""
         pass
 
     def on_fonts_reloaded(self) -> None:
+        """Lifecycle hook called immediately after a live font reload completes."""
         pass
 
     def on_settings_save(self) -> None:
+        """Lifecycle hook called right before persistent settings are written to disk."""
         pass
 
     def is_busy(self) -> bool:
+        """Return ``True`` while background work or animations require full ``fps_max`` instead of idle FPS."""
         return False
 
     def measure_topbar_left(self) -> float:
@@ -249,6 +257,7 @@ class DesktopApp:
         pass
 
     def get_topbar_title(self) -> str:
+        """Return the visible titlebar text (may differ from the OS ``window_title``)."""
         return self.title
 
     def get_ui_language(self) -> str:
@@ -256,9 +265,11 @@ class DesktopApp:
         return "zh"
 
     def get_theme_button_label(self) -> str:
+        """Return legacy text label for the topbar theme button (unused in compact icon mode)."""
         return "主题"
 
     def get_font_button_label(self) -> str:
+        """Return legacy text label for the topbar font button (unused in compact icon mode)."""
         return "字体"
 
     # ---- Internal lifecycle ----
@@ -729,6 +740,7 @@ class DesktopApp:
         force_theme: str | None = None,
         on_frame=None,
     ) -> hello_imgui.RunnerParams:
+        """Construct and configure ``hello_imgui.RunnerParams`` for this application."""
         self._hidden = hidden
         if force_theme:
             self.theme = get_theme(force_theme, default=self.theme.name)
@@ -803,6 +815,7 @@ class DesktopApp:
         force_theme: str | None = None,
         on_frame=None,
     ) -> None:
+        """Run the application asynchronously on the active asyncio event loop."""
         if not hidden:
             set_windows_app_id(self.app_id)
         rp = self.build_runner_params(
@@ -821,6 +834,7 @@ class DesktopApp:
         force_theme: str | None = None,
         on_frame=None,
     ) -> None:
+        """Start the application event loop (blocking convenience wrapper around ``run_async``)."""
         asyncio.run(
             DesktopApp.run_async(
                 self,

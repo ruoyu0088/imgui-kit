@@ -53,6 +53,7 @@ class SplitPane:
 
     @property
     def pane_size(self) -> float:
+        """Current pixel size of the fixed pane (clamped to ``min_size..max_size``)."""
         return self._size
 
     @pane_size.setter
@@ -64,6 +65,7 @@ class SplitPane:
 
     @property
     def collapsed(self) -> bool:
+        """Whether the fixed pane is currently collapsed."""
         return self._collapsed
 
     @collapsed.setter
@@ -74,9 +76,11 @@ class SplitPane:
             self.collapsed_changed.emit(b)
 
     def toggle_collapsed(self) -> None:
+        """Toggle the collapsed state of the fixed pane."""
         self.collapsed = not self._collapsed
 
     def render(self, width: float = 0.0, height: float = 0.0) -> None:
+        """Render both panes and the interactive drag splitter."""
         no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
         cflags = imgui.ChildFlags_.borders if self.bordered else imgui.ChildFlags_.none
 

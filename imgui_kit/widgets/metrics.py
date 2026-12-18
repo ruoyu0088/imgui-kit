@@ -53,6 +53,7 @@ class Sparkline:
         height: float = 44.0,
         theme: ThemePalette | None = None,
     ) -> None:
+        """Render the vector sparkline polyline, translucent area fill, and hover tooltip."""
         th = current_theme(theme)
         avail_w = imgui.get_content_region_avail().x if width <= 0.0 else float(width)
         w = max(40.0, avail_w)
@@ -136,6 +137,7 @@ class MetricCard:
         width: float = 0.0,
         theme: ThemePalette | None = None,
     ) -> None:
+        """Render the KPI metric card with value, optional trend delta, and sparkline."""
         th = current_theme(theme)
         self._spark.tone = self.tone
         cflags = imgui.ChildFlags_.borders | imgui.ChildFlags_.auto_resize_y

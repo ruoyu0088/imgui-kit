@@ -316,6 +316,7 @@ def apply_win32_window_icon(
 
 
 def get_screen_cursor_pos() -> tuple[int, int]:
+    """Return the current cursor position ``(x, y)`` in Win32 screen coordinates."""
     if not _IS_WIN:
         return 0, 0
     pt = wintypes.POINT()
@@ -324,6 +325,7 @@ def get_screen_cursor_pos() -> tuple[int, int]:
 
 
 def get_window_rect(hwnd: int) -> tuple[int, int, int, int] | None:
+    """Return ``(left, top, width, height)`` of ``hwnd`` in screen coordinates, or ``None``."""
     if not _IS_WIN or not hwnd:
         return None
     rc = wintypes.RECT()
@@ -333,6 +335,7 @@ def get_window_rect(hwnd: int) -> tuple[int, int, int, int] | None:
 
 
 def set_window_pos(hwnd: int, x: int, y: int) -> None:
+    """Move ``hwnd`` to screen coordinates ``(x, y)`` without resizing or activating."""
     if not _IS_WIN or not hwnd:
         return
     try:
@@ -345,6 +348,7 @@ def set_window_pos(hwnd: int, x: int, y: int) -> None:
 
 
 def set_window_rect(hwnd: int, x: int, y: int, w: int, h: int) -> None:
+    """Move and resize ``hwnd`` to ``(x, y, w, h)`` in screen coordinates."""
     if not _IS_WIN or not hwnd:
         return
     try:
@@ -357,6 +361,7 @@ def set_window_rect(hwnd: int, x: int, y: int, w: int, h: int) -> None:
 
 
 def is_left_mouse_down() -> bool:
+    """Return ``True`` if the physical left mouse button is currently pressed."""
     if not _IS_WIN:
         return False
     try:
@@ -366,6 +371,7 @@ def is_left_mouse_down() -> bool:
 
 
 def minimize_window(hwnd: int) -> None:
+    """Minimize the Win32 window ``hwnd``."""
     if not _IS_WIN or not hwnd:
         return
     try:
@@ -375,6 +381,7 @@ def minimize_window(hwnd: int) -> None:
 
 
 def is_window_maximized(hwnd: int) -> bool:
+    """Return ``True`` if ``hwnd`` is currently maximized."""
     if not _IS_WIN or not hwnd:
         return False
     try:
@@ -384,6 +391,7 @@ def is_window_maximized(hwnd: int) -> bool:
 
 
 def toggle_maximize_window(hwnd: int) -> None:
+    """Toggle ``hwnd`` between maximized and restored states."""
     if not _IS_WIN or not hwnd:
         return
     try:
@@ -529,6 +537,7 @@ class NativeFramelessWindow:
 
     @property
     def active(self) -> bool:
+        """Return ``True`` if the Win32 WndProc subclass is currently installed."""
         return self._installed and bool(self.hwnd)
 
     def update_caption_rects(
@@ -541,6 +550,7 @@ class NativeFramelessWindow:
         self._vp_size = (float(vp_size[0]), float(vp_size[1]))
 
     def install(self, hwnd: int, is_dark: bool = True) -> bool:
+        """Install the Win32 frameless WndProc subclass and enable Aero Snap styles on ``hwnd``."""
         if not _IS_WIN or not hwnd or self._installed:
             return self._installed
         try:
@@ -612,6 +622,7 @@ class NativeFramelessWindow:
             return False
 
     def uninstall(self) -> None:
+        """Restore the original Win32 WndProc and detach from ``hwnd``."""
         if not _IS_WIN or not self._installed:
             self._installed = False
             self._wndproc_cb = None

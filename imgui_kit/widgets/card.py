@@ -100,6 +100,7 @@ class Card:
         self._entered_open = False
 
     def render(self, *, theme: ThemePalette | None = None) -> None:
+        """Render the bordered card container and its ``content``."""
         if self._begin(theme=theme):
             render_content(self.content)
         imgui.end_child()
@@ -138,6 +139,7 @@ class CollapsibleCard:
 
     @property
     def expanded(self) -> bool:
+        """Whether the collapsible card body is currently expanded."""
         return self._expanded
 
     @expanded.setter
@@ -190,6 +192,7 @@ class CollapsibleCard:
         self._body_open = False
 
     def render(self, *, theme: ThemePalette | None = None) -> None:
+        """Render the accordion header and, if expanded, its ``content``."""
         if self._begin(theme=theme):
             render_content(self.content)
         imgui.end_child()

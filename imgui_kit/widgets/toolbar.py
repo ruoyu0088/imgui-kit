@@ -195,11 +195,13 @@ class IconButton:
             self.clicked.connect(on_click)
 
     def measure_width(self) -> float:
+        """Return the horizontal pixel width of this icon button."""
         if self.width > 0.0:
             return self.width
         return max(32.0, imgui.get_frame_height() + 6.0)
 
     def render(self, *, theme: ThemePalette | None = None) -> bool:
+        """Render the vector icon button, active highlight, tooltip, and optional popup menu."""
         th = current_theme(theme)
         frame_h = imgui.get_frame_height()
         btn_w = self.measure_width()
@@ -289,12 +291,14 @@ class ToolbarButton:
             self.clicked.connect(on_click)
 
     def measure_width(self) -> float:
+        """Return the horizontal pixel width of this labeled toolbar button."""
         if self.width > 0.0:
             return self.width
         st = imgui.get_style()
         return imgui.calc_text_size(resolve_text(self.label)).x + st.frame_padding.x * 2.0
 
     def render(self, *, theme: ThemePalette | None = None) -> bool:
+        """Render the labeled button and emit ``clicked`` when pressed."""
         th = current_theme(theme)
         lbl = f"{resolve_text(self.label)}###{self.id}"
         w = self.measure_width()
@@ -343,9 +347,11 @@ class ToolbarCombo:
             self.changed.connect(on_change)
 
     def measure_width(self) -> float:
+        """Return the fixed horizontal pixel width of this combo box."""
         return self.width
 
     def render(self, *, theme: ThemePalette | None = None) -> None:
+        """Render the fixed-width combo box and emit ``changed`` on selection change."""
         opts = self.items_fn() or [""]
         idx = max(0, min(len(opts) - 1, int(self.selected_index_fn())))
         imgui.begin_disabled(resolve_bool(self.disabled))
@@ -370,6 +376,7 @@ class Toolbar:
         self.gap = float(gap)
 
     def measure_width(self) -> float:
+        """Return the exact total horizontal pixel width of all items and gaps."""
         if not self.items:
             return 0.0
         total = 0.0
@@ -383,6 +390,7 @@ class Toolbar:
         return total
 
     def render(self, *, theme: ThemePalette | None = None) -> None:
+        """Render all toolbar items horizontally in a single row."""
         th = current_theme(theme)
         cur_y = imgui.get_cursor_pos_y()
         frame_h = imgui.get_frame_height()

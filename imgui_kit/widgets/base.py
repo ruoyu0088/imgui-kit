@@ -14,7 +14,9 @@ BoolOrFn = Union[bool, Callable[[], bool]]
 class Widget(Protocol):
     """Minimal protocol implemented by all reusable imgui-kit UI controls."""
 
-    def render(self) -> None: ...
+    def render(self) -> None:
+        """Render the widget for the current ImGui frame."""
+        ...
 
 
 Renderable = Union[Widget, Callable[[], None]]

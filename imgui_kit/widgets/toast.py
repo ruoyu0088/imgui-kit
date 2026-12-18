@@ -17,6 +17,7 @@ ToastTone = Literal["info", "ok", "warn", "err"]
 
 @dataclass
 class ToastItem:
+    """Single toast notification payload managed by ``ToastManager``."""
     id: int
     message: str
     tone: ToastTone = "info"
@@ -38,6 +39,7 @@ class ToastManager:
 
     @property
     def has_active(self) -> bool:
+        """Return ``True`` if at least one toast notification is currently visible."""
         with self._lock:
             return bool(self._items)
 
@@ -69,10 +71,12 @@ class ToastManager:
             return tid
 
     def dismiss(self, toast_id: int) -> None:
+        """Immediately dismiss the toast with ``toast_id``."""
         with self._lock:
             self._items = [t for t in self._items if t.id != toast_id]
 
     def clear(self) -> None:
+        """Dismiss all active toast notifications."""
         with self._lock:
             self._items.clear()
 
@@ -86,6 +90,7 @@ class ToastManager:
         return th.accent
 
     def render(self, *, theme: ThemePalette | None = None) -> None:
+        """Render all active stacked toast notifications on the foreground draw list."""
         now = time.monotonic()
         with self._lock:
             self._items = [t for t in self._items if (now - t.created_at) < t.duration]

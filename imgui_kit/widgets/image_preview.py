@@ -41,32 +41,40 @@ class ImagePreview:
 
     @property
     def has_image(self) -> bool:
+        """Return ``True`` if a valid texture is currently loaded."""
         return bool(self._tex is not None and self._tex.tex_id and self._tex.width > 0 and self._tex.height > 0)
 
     @property
     def image_size(self) -> tuple[int, int]:
+        """Return ``(width, height)`` in pixels of the loaded image, or ``(0, 0)``."""
         if not self.has_image or self._tex is None:
             return 0, 0
         return int(self._tex.width), int(self._tex.height)
 
     def set_file(self, path: str) -> bool:
+        """Load an image file (PNG/JPG/BMP) into the preview texture."""
         return self._ensure_tex().update_from_file(path)
 
     def set_rgba(self, rgba_bytes: bytes, width: int, height: int) -> None:
+        """Upload raw 8-bit RGBA bytes into the preview texture."""
         self._ensure_tex().update_from_rgba(rgba_bytes, width, height)
 
     def set_array(self, rgba_arr) -> bool:
+        """Upload a ``(H, W, 4)`` uint8 numpy RGBA array into the preview texture."""
         return self._ensure_tex().update_from_array(rgba_arr)
 
     def set_pil(self, pil_image) -> None:
+        """Upload a PIL ``Image`` into the preview texture."""
         self._ensure_tex().update_from_pil(pil_image)
 
     def clear(self) -> None:
+        """Clear the current preview image and release its GPU texture."""
         if self._tex is not None:
             self._tex.destroy()
             self._tex = None
 
     def destroy(self) -> None:
+        """Release the underlying ``GLTexture`` (call in ``on_before_exit``)."""
         self.clear()
 
     def render(
@@ -77,6 +85,7 @@ class ImagePreview:
         theme: ThemePalette | None = None,
         lang: str | None = None,
     ) -> None:
+        """Render the aspect-preserving image canvas or empty-state placeholder."""
         th = current_theme(theme)
         lc = current_lang(lang)
         no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse

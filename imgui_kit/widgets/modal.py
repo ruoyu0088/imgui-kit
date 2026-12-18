@@ -56,13 +56,16 @@ class ModalDialog:
             self.cancelled.connect(on_cancel)
 
     def open(self) -> None:
+        """Open the modal dialog on the next rendered frame."""
         self._open_requested = True
         self._close_requested = False
 
     def close(self) -> None:
+        """Close the modal dialog if currently open."""
         self._close_requested = True
 
     def render(self, *, theme: ThemePalette | None = None, lang: str | None = None) -> None:
+        """Render the centered modal dialog, its content, and OK/Cancel footer buttons."""
         th = current_theme(theme)
         lc = current_lang(lang)
         tr = _MODAL_I18N.get(lc, _MODAL_I18N["zh"])
@@ -139,9 +142,11 @@ class MessageDialog:
         self._modal = ModalDialog(id, "", content=self._render_body, size=(420.0, 0.0))
 
     def info(self, title: str, message: str, *, on_ok: Callable[[], None] | None = None) -> None:
+        """Display an informational single-button message dialog."""
         self._show(title, message, show_cancel=False, danger=False, is_error=False, on_confirm=on_ok)
 
     def error(self, title: str, message: str, *, on_ok: Callable[[], None] | None = None) -> None:
+        """Display an error message dialog with red emphasis."""
         self._show(title, message, show_cancel=False, danger=True, is_error=True, on_confirm=on_ok)
 
     def confirm(
@@ -154,6 +159,7 @@ class MessageDialog:
         on_confirm: Callable[[], None] | None = None,
         on_cancel: Callable[[], None] | None = None,
     ) -> None:
+        """Display a two-button confirmation dialog with optional danger styling."""
         self._show(
             title,
             message,
@@ -201,6 +207,7 @@ class MessageDialog:
             imgui.text_wrapped(self._message)
 
     def render(self, *, theme: ThemePalette | None = None, lang: str | None = None) -> None:
+        """Render the message dialog when open (call inside ``render_modals()``)."""
         self._modal.render(theme=theme, lang=lang)
 
 
@@ -218,6 +225,7 @@ class ProgressModal:
 
     @property
     def active(self) -> bool:
+        """Return ``True`` while the progress modal is active."""
         with self._lock:
             return self._active
 
@@ -245,6 +253,7 @@ class ProgressModal:
             self._active = False
 
     def render(self, *, theme: ThemePalette | None = None) -> None:
+        """Render the non-dismissible busy progress modal when active."""
         th = current_theme(theme)
         with self._lock:
             active = self._active
@@ -304,9 +313,11 @@ class ShortcutDialog:
         self._open_requested = False
 
     def open(self) -> None:
+        """Open the keyboard shortcuts modal on the next frame."""
         self._open_requested = True
 
     def render(self, *, theme: ThemePalette | None = None, lang: str | None = None) -> None:
+        """Render the grouped keyboard shortcuts modal when open."""
         th = current_theme(theme)
         lc = current_lang(lang)
         tr = _MODAL_I18N.get(lc, _MODAL_I18N["zh"])
