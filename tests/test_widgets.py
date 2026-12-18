@@ -164,6 +164,16 @@ class WidgetLogicTests(unittest.TestCase):
         sorted_rows = tbl._sort_rows(tbl._filter_rows(rows))
         self.assertEqual([r["name"] for _, r in sorted_rows], ["imgui-bundle", "numpy", "flask"])
 
+        # Inline editing API
+        self.assertFalse(tbl.editable)
+        tbl.set_editable(True)
+        self.assertTrue(tbl.editable)
+        new_sz = tbl._apply_cell_edit(rows[0], tbl.columns[1], "2048")
+        self.assertEqual(new_sz, 2048)
+        self.assertEqual(rows[0]["size"], 2048)
+        tbl.set_editable(False)
+        self.assertFalse(tbl.editable)
+
     def test_split_pane_clamp_and_collapse(self) -> None:
         events: list[tuple[str, object]] = []
         sp = SplitPane(
@@ -185,6 +195,7 @@ class WidgetLogicTests(unittest.TestCase):
     def test_log_console_thread_safe_and_ring_buffer(self) -> None:
         cleared = []
         con = LogConsole("##c", max_lines=100, on_clear=lambda: cleared.append(True))
+        self.assertTrue(con.selectable)
         con.append("line 1\nline 2", "ok")
         self.assertEqual(len(con), 2)
         self.assertEqual(con.get_text(), "line 1\nline 2")
@@ -204,7 +215,7 @@ class WidgetLogicTests(unittest.TestCase):
         self.assertEqual(len(tb.items), 4)
 
     def test_p1_widgets_and_version(self) -> None:
-        self.assertEqual(__version__, "0.5.0")
+        self.assertEqual(__version__, "0.6.0")
 
         paths: list[str] = []
         picker = PathPicker("##p", value="", mode="folder", on_change=paths.append)

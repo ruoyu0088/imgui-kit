@@ -1,4 +1,4 @@
-# imgui-kit v0.5.0 — Complete AI / LLM Coding Reference
+# imgui-kit v0.6.0 — Complete AI / LLM Coding Reference
 
 > Single-file, self-contained API reference for coding agents. Read this file to build complete Windows desktop apps with `imgui-kit` (`imgui-bundle >= 1.93`, Python `>= 3.10`, zero Pillow/PyOpenGL deps) without reading library source code.
 
@@ -200,16 +200,21 @@ Column(key: str, title: TextOrFn, getter: Callable[[T], Any],
        width: float = 0.0, stretch: bool = False, sortable: bool = True,
        align: "left"|"right"|"center" = "left",
        sort_key: Callable[[T], Any] | None = None,
-       cell_renderer: Callable[[T, int], None] | None = None)
+       cell_renderer: Callable[[T, int], None] | None = None,
+       editable: bool | None = None,  # None follows table.editable; False = read-only
+       setter: Callable[[T, Any], None] | None = None,
+       editor: Callable[[T, int], tuple[bool, Any]] | None = None)
 
 tbl = DataTable[T](id: str, columns: list[Column[T]], *,
                    row_key: Callable[[T], str] | None = None,
                    multi_select: bool = False, searchable: bool = False,
+                   editable: bool = False,
                    search_hint: TextOrFn = "", empty_text: TextOrFn = "",
-                   on_select=None, on_double_click=None,
+                   on_select=None, on_double_click=None, on_cell_edited=None,
                    context_menu: Callable[[T, list[T]], None] | None = None)
-# Signals: tbl.selection_changed(rows: list[T]), tbl.row_activated(row: T)
-# Methods: tbl.render(rows: Sequence[T], height=0.0), tbl.selected_keys, tbl.clear_selection(), tbl.set_search(q)
+# Signals: tbl.selection_changed(rows: list[T]), tbl.row_activated(row: T), tbl.cell_edited(row: T, col_key: str, value: Any)
+# Methods/Props: tbl.editable, tbl.set_editable(bool), tbl.render(rows: Sequence[T], height=0.0),
+#                tbl.selected_keys, tbl.clear_selection(), tbl.set_search(q)
 ```
 
 ### 6.4 `SplitPane`
@@ -227,7 +232,9 @@ sp = SplitPane(id: str, first: Renderable, second: Renderable, *,
 ### 6.5 `LogConsole`
 ```python
 con = LogConsole(id="##log_console", *, max_lines=20000, auto_scroll=True,
-                 show_toolbar=True, show_filter=False, title: TextOrFn = "", on_clear=None)
+                 selectable: bool = True, show_toolbar=True, show_filter=False,
+                 title: TextOrFn = "", on_clear=None)
+# selectable=True enables direct mouse drag selection & Ctrl+C (toggleable in toolbar to colored rows)
 # Signal: con.cleared()
 # Thread-safe: con.append(text: str, level: "info"|"cmd"|"ok"|"warn"|"err"|"muted" = "info")
 # Methods: con.clear(), con.get_text() -> str, len(con), con.render(height=0.0, bordered=True)

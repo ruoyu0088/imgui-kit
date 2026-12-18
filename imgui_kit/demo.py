@@ -319,8 +319,10 @@ class ImGuiKitDemoApp(DesktopApp):
             row_key=lambda r: r["id"],
             searchable=True,
             multi_select=True,
+            editable=True,
             on_select=self._on_table_select,
             on_double_click=self._on_table_activate,
+            on_cell_edited=self._on_table_cell_edited,
             context_menu=self._render_table_context_menu,
         )
 
@@ -676,6 +678,10 @@ class ImGuiKitDemoApp(DesktopApp):
             f"Version: {row['version']}\nKind: {row['kind']}\nSize: {row['size_kb']:,} KB\nStatus: {row['status']}",
         )
 
+    def _on_table_cell_edited(self, row: dict[str, Any], col_key: str, new_val: Any) -> None:
+        self.console.append(f"DataTable edited {row['name']}.{col_key} = {new_val!r}", "ok")
+        self.toast(f"{row['name']}.{col_key} -> {new_val}", "ok", title="Cell Edited")
+
     def _on_editor_save(self, text: str) -> None:
         self.editor.mark_clean()
         lines = len(text.splitlines())
@@ -853,7 +859,16 @@ class ImGuiKitDemoApp(DesktopApp):
                     self.request_theme(pal.name)
 
     def _render_table_tab(self) -> None:
-        with Card("##tbl_card", self._t("虚拟化数据表格 (支持排序、搜索、多选、右键菜单、双击)", "Virtualized DataTable (Sort / Search / Multi-Select / Context Menu)", "仮想化データテーブル"), auto_height=False):
+        def _edit_toggle() -> None:
+            imgui.same_line(0, 14.0)
+            ch, val = imgui.checkbox(
+                self._t("开启单元格编辑 (双击修改)", "Enable Cell Editing (double-click)", "セル編集を有効化 (ダブルクリック)"),
+                self.table.editable,
+            )
+            if ch:
+                self.table.set_editable(val)
+
+        with Card("##tbl_card", self._t("虚拟化数据表格 (排序/搜索/多选/编辑)", "Virtualized DataTable", "仮想化データテーブル"), header_extra=_edit_toggle, auto_height=False):
             self.table.render(self._rows)
 
     def _render_status_cell(self, row: dict[str, Any], _idx: int) -> None:

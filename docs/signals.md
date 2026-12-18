@@ -58,7 +58,7 @@ threading.Thread(target=background_worker, daemon=True).start()
 | `TabControl` | `changed` / `closed` | `(tab_key: str)` |
 | `IconButton` / `ToolbarButton` | `clicked` | `()` |
 | `ToolbarCombo` | `changed` | `(index: int, text: str)` |
-| `DataTable[T]` | `selection_changed` / `row_activated` | `(selected: list[T])` / `(row: T)` |
+| `DataTable[T]` | `selection_changed` / `row_activated` / `cell_edited` | `(selected: list[T])` / `(row: T)` / `(row: T, col_key: str, value: Any)` |
 | `SplitPane` | `resized` / `collapsed_changed` | `(size: float)` / `(collapsed: bool)` |
 | `LogConsole` | `cleared` | `()` |
 | `PathPicker` | `changed` | `(path: str)` |

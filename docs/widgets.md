@@ -82,9 +82,9 @@ self.toolbar = Toolbar(
 
 ## `DataTable` & `Column`
 
-`ImGuiListClipper`-virtualized table with clickable header sorting, built-in search bar, single/multi-select, alignment (`"left"`, `"center"`, `"right"`), custom cell renderers, and context menus.
+`ImGuiListClipper`-virtualized table with clickable header sorting, built-in search bar, single/multi-select, alignment (`"left"`, `"center"`, `"right"`), custom cell renderers, context menus, and **optional inline cell editing** (enable via `editable=True` or `table.set_editable(True)`, double-click any editable cell to edit, `Enter` to commit, `Esc` to cancel).
 
-- Signals: `selection_changed(selected: list[T])`, `row_activated(row: T)`.
+- Signals: `selection_changed(selected: list[T])`, `row_activated(row: T)`, `cell_edited(row: T, col_key: str, new_value: Any)`.
 
 ```python
 from imgui_bundle import imgui
@@ -93,7 +93,7 @@ from imgui_kit import Column, DataTable
 self.table = DataTable[dict](
     "##packages",
     [
-        Column("name", "Package", lambda r: r["name"], width=180),
+        Column("name", "Package", lambda r: r["name"], width=180, editable=False),
         Column("ver", "Version", lambda r: r["version"], width=110),
         Column("size", "Size", lambda r: r["size"], width=100, align="right"),
         Column(
@@ -107,8 +107,9 @@ self.table = DataTable[dict](
     row_key=lambda r: r["name"],
     searchable=True,
     multi_select=True,
+    editable=True,  # or toggle at runtime: self.table.set_editable(True)
     on_select=lambda rows: print("Selected:", len(rows)),
-    on_double_click=self.inspect_package,
+    on_cell_edited=lambda row, col, val: print(f"{row['name']}.{col} = {val}"),
 )
 
 # Inside render_body():
@@ -143,7 +144,7 @@ self.h_split = SplitPane(
 
 ## `LogConsole`
 
-Thread-safe ring-buffered console with virtualized rows, automatic monospace font, theme-colored log levels (`"info"`, `"cmd"`, `"ok"`, `"warn"`, `"err"`, `"muted"`), and a localized toolbar (`Auto-scroll`, `Copy`, `Clear`, optional filter).
+Thread-safe ring-buffered console with direct mouse text selection (`selectable=True` by default, with toolbar toggle to switch between drag-selectable text and color-coded `ImGuiListClipper` rows), automatic monospace font, theme-colored log levels (`"info"`, `"cmd"`, `"ok"`, `"warn"`, `"err"`, `"muted"`), and a localized toolbar (`Auto-scroll`, `Select Text`, `Copy`, `Clear`, optional filter).
 
 - Signals: `cleared()`.
 
