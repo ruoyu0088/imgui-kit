@@ -66,7 +66,8 @@ class ModalDialog:
         th = current_theme(theme)
         lc = current_lang(lang)
         tr = _MODAL_I18N.get(lc, _MODAL_I18N["zh"])
-        popup_title = f"{resolve_text(self.title)}###{self.id}"
+        clean_id = self.id.lstrip("#") or "modal"
+        popup_title = f"{resolve_text(self.title)}###{clean_id}"
 
         if self._open_requested:
             imgui.open_popup(popup_title)
@@ -79,7 +80,9 @@ class ModalDialog:
                 ImVec2(self.size[0], 900.0),
             )
 
-        flags = imgui.WindowFlags_.always_auto_resize if self.size[1] <= 0.0 else imgui.WindowFlags_.none
+        flags = imgui.WindowFlags_.no_saved_settings
+        if self.size[1] <= 0.0:
+            flags |= imgui.WindowFlags_.always_auto_resize
         opened, keep_open = imgui.begin_popup_modal(popup_title, True, flags)
         if not opened:
             return
@@ -268,6 +271,7 @@ class ProgressModal:
             imgui.WindowFlags_.no_title_bar
             | imgui.WindowFlags_.no_resize
             | imgui.WindowFlags_.always_auto_resize
+            | imgui.WindowFlags_.no_saved_settings
         )
         if imgui.begin_popup_modal(self.id, None, flags)[0]:
             imgui.text_unformatted(title)
@@ -306,14 +310,19 @@ class ShortcutDialog:
         th = current_theme(theme)
         lc = current_lang(lang)
         tr = _MODAL_I18N.get(lc, _MODAL_I18N["zh"])
-        popup_title = f"{resolve_text(self.title)}###{self.id}"
+        clean_id = self.id.lstrip("#") or "shortcuts"
+        popup_title = f"{resolve_text(self.title)}###{clean_id}"
 
         if self._open_requested:
             imgui.open_popup(popup_title)
             self._open_requested = False
 
         center_next_modal(self.size)
-        opened, keep_open = imgui.begin_popup_modal(popup_title, True, imgui.WindowFlags_.no_resize)
+        opened, keep_open = imgui.begin_popup_modal(
+            popup_title,
+            True,
+            imgui.WindowFlags_.no_resize | imgui.WindowFlags_.no_saved_settings,
+        )
         if not opened:
             return
         if not keep_open or imgui.is_key_pressed(imgui.Key.escape, False):

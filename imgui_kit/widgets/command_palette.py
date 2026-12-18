@@ -108,6 +108,7 @@ class CommandPalette:
             imgui.WindowFlags_.no_title_bar
             | imgui.WindowFlags_.no_resize
             | imgui.WindowFlags_.always_auto_resize
+            | imgui.WindowFlags_.no_saved_settings
         )
         if not imgui.begin_popup_modal(self.id, None, flags)[0]:
             return
