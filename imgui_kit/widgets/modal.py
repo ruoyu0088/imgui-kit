@@ -74,7 +74,10 @@ class ModalDialog:
 
         center_next_modal(self.size if self.size[1] > 0.0 else None)
         if self.size[0] > 0.0 and self.size[1] <= 0.0:
-            imgui.set_next_window_size(ImVec2(self.size[0], 0.0), imgui.Cond_.appearing)
+            imgui.set_next_window_size_constraints(
+                ImVec2(self.size[0], 0.0),
+                ImVec2(self.size[0], 900.0),
+            )
 
         flags = imgui.WindowFlags_.always_auto_resize if self.size[1] <= 0.0 else imgui.WindowFlags_.none
         opened, keep_open = imgui.begin_popup_modal(popup_title, True, flags)
@@ -257,7 +260,10 @@ class ProgressModal:
             imgui.open_popup(self.id)
 
         center_next_modal((self.width, 0.0))
-        imgui.set_next_window_size(ImVec2(self.width, 0.0), imgui.Cond_.appearing)
+        imgui.set_next_window_size_constraints(
+            ImVec2(self.width, 0.0),
+            ImVec2(self.width, 600.0),
+        )
         flags = (
             imgui.WindowFlags_.no_title_bar
             | imgui.WindowFlags_.no_resize

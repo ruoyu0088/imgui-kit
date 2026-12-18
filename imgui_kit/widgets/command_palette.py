@@ -100,7 +100,10 @@ class CommandPalette:
             imgui.Cond_.appearing,
             ImVec2(0.5, 0.0),
         )
-        imgui.set_next_window_size(ImVec2(self.width, 0.0), imgui.Cond_.appearing)
+        imgui.set_next_window_size_constraints(
+            ImVec2(self.width, 0.0),
+            ImVec2(self.width, self.max_height + 120.0),
+        )
         flags = (
             imgui.WindowFlags_.no_title_bar
             | imgui.WindowFlags_.no_resize
