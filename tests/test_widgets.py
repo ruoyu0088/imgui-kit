@@ -11,25 +11,36 @@ from imgui_kit import (
     BUILTIN_ICONS,
     Card,
     CodeEditor,
+    CollapsibleCard,
+    ColorPickerButton,
     Column,
+    CommandItem,
+    CommandPalette,
     DataTable,
+    FormGrid,
     IconButton,
     ImagePreview,
     LogConsole,
     MessageDialog,
+    MetricCard,
     ModalDialog,
     PathPicker,
     ProgressModal,
+    SearchInput,
     ShortcutDialog,
     Signal,
+    Sparkline,
     SplitPane,
     StatusBadge,
     StatusBar,
     TabControl,
     TabItem,
+    ToastManager,
     Toolbar,
     ToolbarButton,
     ToolbarCombo,
+    TreeNode,
+    TreeView,
     __version__,
     clear_ui_signal_queue,
     drain_ui_signals,
@@ -193,7 +204,7 @@ class WidgetLogicTests(unittest.TestCase):
         self.assertEqual(len(tb.items), 4)
 
     def test_p1_widgets_and_version(self) -> None:
-        self.assertEqual(__version__, "0.4.0")
+        self.assertEqual(__version__, "0.5.0")
 
         paths: list[str] = []
         picker = PathPicker("##p", value="", mode="folder", on_change=paths.append)
@@ -230,6 +241,47 @@ class WidgetLogicTests(unittest.TestCase):
         sd = ShortcutDialog("##sd", "Shortcuts", [("General", [("Space", "Play")])])
         sd.open()
         self.assertTrue(sd._open_requested)
+
+    def test_v05_widgets(self) -> None:
+        tm = ToastManager()
+        tid = tm.show("Saved", "ok", title="Done")
+        self.assertTrue(tm.has_active)
+        tm.dismiss(tid)
+        self.assertFalse(tm.has_active)
+
+        si = SearchInput("##si")
+        seen_q: list[str] = []
+        si.changed.connect(seen_q.append)
+        si.value = "abc"
+        self.assertEqual(seen_q, ["abc"])
+
+        cp = ColorPickerButton("##cp", "#3B82F6")
+        self.assertEqual(cp.hex, "#3B82F6")
+
+        cc = CollapsibleCard("##cc", "Adv", expanded=True)
+        toggles: list[bool] = []
+        cc.toggled.connect(toggles.append)
+        cc.expanded = False
+        self.assertEqual(toggles, [False])
+
+        pal = CommandPalette(
+            "##pal",
+            [
+                CommandItem("a", "Open Settings", lambda: None, category="App"),
+                CommandItem("b", "Switch Theme Nord", lambda: None, category="Theme"),
+            ],
+        )
+        self.assertEqual([c.id for c in pal.filter_commands("theme nord")], ["b"])
+
+        tv = TreeView("##tv")
+        node = TreeNode("r", "Root", children=[TreeNode("c", "Child")])
+        self.assertTrue(tv._matches(node, "child"))
+        self.assertFalse(tv._matches(node, "missing"))
+
+        fg = FormGrid("##fg")
+        self.assertEqual(fg.label_width, 120.0)
+        mc = MetricCard("##mc", "FPS", unit="FPS")
+        self.assertIsInstance(mc._spark, Sparkline)
 
     def test_code_editor_file_io_and_signals(self) -> None:
         saved_texts: list[str] = []

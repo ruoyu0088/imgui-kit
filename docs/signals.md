@@ -64,3 +64,8 @@ threading.Thread(target=background_worker, daemon=True).start()
 | `PathPicker` | `changed` | `(path: str)` |
 | `ModalDialog` | `confirmed` / `cancelled` | `()` |
 | `CodeEditor` | `changed` / `saved` | `(text: str)` |
+| `SearchInput` | `changed` / `submitted` | `(query: str)` |
+| `ColorPickerButton` | `changed` | `(rgba: tuple[float, float, float, float])` |
+| `CollapsibleCard` | `toggled` | `(expanded: bool)` |
+| `CommandPalette` | `executed` | `(command: CommandItem)` |
+| `TreeView` | `selected` / `activated` | `(node: TreeNode)` |

@@ -295,3 +295,88 @@ self.editor.load_file("main.py")
 # In render_body():
 self.editor.render()
 ```
+
+---
+
+## `ToastManager` (`DesktopApp.toast()`)
+
+Thread-safe, non-blocking bottom-right stacked toast notifications with smooth alpha fade-out and click-to-dismiss. `DesktopApp` wires `self.toasts` automatically:
+
+```python
+# Call from UI or any background thread:
+self.toast("Configuration saved!", "ok", title="Saved")
+self.toast("Retrying connection...", "warn", duration=4.0)
+```
+
+---
+
+## `FormGrid`, `SearchInput`, `ColorPickerButton` & `CollapsibleCard`
+
+```python
+from imgui_bundle import imgui
+from imgui_kit import CollapsibleCard, ColorPickerButton, FormGrid, SearchInput
+
+self.search = SearchInput("##q", hint="Search settings...", ctrl_f_focus=True)
+self.color = ColorPickerButton("##accent", "#3B82F6")
+self.acc = CollapsibleCard("##adv", "Advanced Options", expanded=True)
+
+self.search.render()
+with FormGrid("##cfg", label_width=130.0) as form:
+    form.section("General")
+    form.kv("Version", "0.5.0", copyable=True)
+    form.row("Accent Color", self.color.render)
+
+with self.acc as opened:
+    if opened:
+        imgui.text_unformatted("Collapsible content here")
+```
+
+---
+
+## `CommandPalette` (`Ctrl+K`)
+
+VS Code-style global fuzzy-searchable command overlay with `Up` / `Down` / `Enter` / `Esc` navigation and `executed(CommandItem)` signal:
+
+```python
+from imgui_kit import CommandItem, CommandPalette
+
+self.palette = CommandPalette(
+    "##palette",
+    [
+        CommandItem("save", "Save Workspace", self.save, category="File", shortcut="Ctrl+S"),
+        CommandItem("nord", "Switch Theme: Nord", lambda: self.request_theme("nord"), category="Theme"),
+    ],
+)
+
+# Call inside DesktopApp.render_modals():
+self.palette.render()
+```
+
+---
+
+## `TreeView` & `TreeNode`
+
+Searchable hierarchical tree with selection highlight, double-click activation, right-click context menu, and `selected` / `activated` signals:
+
+```python
+from imgui_kit import TreeNode, TreeView
+
+self.tree = TreeView("##files", searchable=True, on_activate=lambda n: print("Open", n.key))
+roots = [
+    TreeNode("src", "src/", expanded=True, children=[TreeNode("main", "main.py", badge="entry")])
+]
+self.tree.render(roots, height=260.0)
+```
+
+---
+
+## `MetricCard` & `Sparkline`
+
+Zero-dependency `ImDrawList` vector area/line sparklines and KPI dashboard cards with hover value inspection:
+
+```python
+from imgui_kit import MetricCard
+
+self.fps_card = MetricCard("##fps", "Frame Rate", tone="ok", unit="FPS")
+self.fps_card.render("60.0", delta="+1.8%", history=[58.0, 59.5, 60.0, 59.8, 60.0], width=240.0)
+```

@@ -19,16 +19,23 @@ from . import (
     BUILTIN_ICONS,
     Card,
     CodeEditor,
+    CollapsibleCard,
+    ColorPickerButton,
     Column,
+    CommandItem,
+    CommandPalette,
     DataTable,
     DesktopApp,
+    FormGrid,
     IconButton,
     ImagePreview,
     LogConsole,
     MessageDialog,
+    MetricCard,
     ModalDialog,
     PathPicker,
     ProgressModal,
+    SearchInput,
     ShortcutDialog,
     Signal,
     SplitPane,
@@ -41,6 +48,8 @@ from . import (
     Toolbar,
     ToolbarButton,
     ToolbarCombo,
+    TreeNode,
+    TreeView,
     __version__,
     accent_button,
     danger_button,
@@ -325,11 +334,91 @@ class ImGuiKitDemoApp(DesktopApp):
             on_save=self._on_editor_save,
         )
 
+        # ---- CommandPalette (Ctrl+K) ----
+        self.cmd_palette = CommandPalette(
+            "##demo_cmd_palette",
+            commands=[
+                CommandItem("tab_widgets", "Go to Widgets", lambda: self.main_tabs.select("widgets"), category="Navigate"),
+                CommandItem("tab_table", "Go to DataTable", lambda: self.main_tabs.select("table"), category="Navigate"),
+                CommandItem("tab_editor", "Go to CodeEditor", lambda: self.main_tabs.select("editor"), category="Navigate"),
+                CommandItem("tab_dash", "Go to Dashboard & Tree", lambda: self.main_tabs.select("dashboard"), category="Navigate"),
+                CommandItem("tab_media", "Go to Media & Signals", lambda: self.main_tabs.select("media"), category="Navigate"),
+                CommandItem("toast_ok", "Show Success Toast", lambda: self.toast("Saved successfully!", "ok", title="Toast"), category="Demo"),
+                CommandItem("toast_warn", "Show Warning Toast", lambda: self.toast("Disk space below 10%", "warn", title="Warning"), category="Demo"),
+                CommandItem("progress", "Run ProgressModal Demo", self._start_progress_modal_demo, category="Demo"),
+                CommandItem("compact", "Toggle Compact ThemeConfig", self._toggle_compact_style, category="Theme"),
+                CommandItem("fonts", "Open Font Settings", self.fonts.open_modal, category="Theme"),
+                CommandItem("shortcuts", "Show Keyboard Shortcuts", self.shortcuts_modal.open, category="Help", shortcut="F1"),
+            ],
+            on_execute=lambda c: self.console.append(f"CommandPalette executed: {c.id}", "ok"),
+        )
+        for pal in list_themes():
+            self.cmd_palette.add_command(
+                CommandItem(f"theme_{pal.name}", f"Switch Theme: {pal.name}", lambda n=pal.name: self.request_theme(n), category="Theme")
+            )
+
+        # ---- FormGrid / SearchInput / ColorPickerButton / CollapsibleCard ----
+        self.demo_search = SearchInput("##demo_search_box", hint=lambda: self._t("过滤演示项...", "Filter demo items...", "項目を検索..."), on_submit=lambda q: self.toast(f"Search: {q}", "info"))
+        self.demo_color = ColorPickerButton("##demo_color", "#3B82F6", on_change=lambda _c: self.console.append(f"ColorPicker -> {self.demo_color.hex}", "info"))
+        self.demo_accordion = CollapsibleCard("##demo_acc", lambda: self._t("可折叠高级选项 (CollapsibleCard)", "Collapsible Advanced Options", "折りたたみカード"), expanded=True)
+        self._form_host = "192.168.31.142"
+        self._form_port = 8080
+
+        # ---- TreeView + MetricCards / Sparklines ----
+        self.tree = TreeView(
+            "##demo_tree",
+            searchable=True,
+            on_select=lambda n: self.console.append(f"TreeView selected: {n.key}", "info"),
+            on_activate=lambda n: self.toast(f"Opened node: {n.label}", "ok"),
+        )
+        self._tree_roots = [
+            TreeNode(
+                "root_pkg",
+                "imgui_kit/",
+                expanded=True,
+                badge="(12 files)",
+                children=[
+                    TreeNode("app_py", "app.py", badge="DesktopApp"),
+                    TreeNode("signals_py", "signals.py", badge="Signal"),
+                    TreeNode("theme_py", "theme.py", badge="12 themes"),
+                    TreeNode(
+                        "widgets_dir",
+                        "widgets/",
+                        expanded=True,
+                        children=[
+                            TreeNode("tabs_py", "tabs.py", badge="TabControl"),
+                            TreeNode("toolbar_py", "toolbar.py", badge="Toolbar"),
+                            TreeNode("table_py", "table.py", badge="DataTable"),
+                            TreeNode("editor_py", "code_editor.py", badge="CodeEditor"),
+                            TreeNode("metrics_py", "metrics.py", badge="Sparkline"),
+                        ],
+                    ),
+                ],
+            ),
+            TreeNode(
+                "root_docs",
+                "docs/",
+                expanded=True,
+                children=[
+                    TreeNode("idx_md", "index.md"),
+                    TreeNode("wid_md", "widgets.md"),
+                    TreeNode("sig_md", "signals.md"),
+                ],
+            ),
+        ]
+        self.metric_fps = MetricCard("##m_fps", lambda: self._t("帧率 (FPS)", "Frame Rate", "フレームレート"), tone="ok", unit="FPS")
+        self.metric_lat = MetricCard("##m_lat", lambda: self._t("网络延迟", "Latency", "レイテンシ"), tone="accent", unit="ms")
+        self.metric_mem = MetricCard("##m_mem", lambda: self._t("内存占用", "Memory", "メモリ"), tone="warn", unit="MB")
+        self._fps_hist = [58.0, 59.5, 60.0, 59.8, 57.2, 60.0, 60.0, 59.4, 60.0, 59.9, 60.0, 60.0]
+        self._lat_hist = [18.0, 21.0, 16.5, 19.2, 24.0, 15.8, 14.2, 17.0, 15.1, 13.8, 14.5, 13.2]
+        self._mem_hist = [42.0, 43.2, 44.5, 44.0, 45.8, 46.1, 45.9, 47.2, 46.8, 47.5, 48.1, 48.4]
+
         # ---- Nested TabControl (inside Overview tab) ----
         self.sub_tabs = TabControl(
             "##demo_sub_tabs",
             [
                 TabItem("buttons", lambda: self._t("按钮与徽章", "Buttons & Badges", "ボタンとバッジ"), self._render_buttons_subtab),
+                TabItem("form", lambda: self._t("表单与轻提示", "FormGrid & Toasts", "フォーム・通知"), self._render_form_subtab),
                 TabItem("icons", lambda: self._t("内置矢量图标", "Built-in Icons", "内蔵アイコン"), self._render_icons_subtab),
                 TabItem("themes", lambda: self._t("12 套全局主题", "12 Global Themes", "12 テーマ"), self._render_themes_subtab),
             ],
@@ -343,6 +432,7 @@ class ImGuiKitDemoApp(DesktopApp):
                 TabItem("widgets", lambda: self._t("控件总览", "Widgets", "ウィジェット"), self._render_widgets_tab),
                 TabItem("table", lambda: self._t("数据表格", "DataTable", "テーブル"), self._render_table_tab),
                 TabItem("editor", lambda: self._t("代码编辑", "CodeEditor", "エディター"), self._render_editor_tab, badge=lambda: " *" if self.editor.is_dirty else ""),
+                TabItem("dashboard", lambda: self._t("监控与树", "Metrics & Tree", "指標・ツリー"), self._render_dashboard_tab),
                 TabItem("media", lambda: self._t("图像与信号", "Media & Signals", "画像・シグナル"), self._render_media_tab),
             ],
             active_key="widgets",
@@ -502,6 +592,7 @@ class ImGuiKitDemoApp(DesktopApp):
         self.custom_modal.render()
         self.busy_modal.render()
         self.shortcuts_modal.render()
+        self.cmd_palette.render()
 
     # ---- Actions & Callbacks ----
     def _on_lang_changed(self, idx: int, label: str) -> None:
@@ -623,6 +714,7 @@ class ImGuiKitDemoApp(DesktopApp):
                 ("widgets", self._t("控件总览", "Widgets & Cards", "ウィジェット")),
                 ("table", self._t("虚拟化表格 (120行)", "DataTable (120 rows)", "データテーブル")),
                 ("editor", self._t("代码编辑器", "CodeEditor", "コードエディター")),
+                ("dashboard", self._t("监控卡片与树形视图", "Metrics & TreeView", "指標・ツリー")),
                 ("media", self._t("图像预览与信号", "Media & Signals", "画像・シグナル")),
             ]
             for key, lbl in items:
@@ -645,6 +737,10 @@ class ImGuiKitDemoApp(DesktopApp):
                 self._start_progress_modal_demo()
             if imgui.button(self._t("快捷键一览 (F1)", "Shortcuts (F1)", "ショートカット (F1)"), ImVec2(-1, 0)):
                 self.shortcuts_modal.open()
+            if imgui.button(self._t("命令面板 (Ctrl+K)", "Command Palette (Ctrl+K)", "コマンドパレット (Ctrl+K)"), ImVec2(-1, 0)):
+                self.cmd_palette.open()
+            if imgui.button(self._t("弹出 Toast 通知", "Show Toast", "トースト通知"), ImVec2(-1, 0)):
+                self.toast(self._t("操作已完成 (ToastManager)", "Action completed!", "操作が完了しました"), "ok", title="imgui-kit")
 
     def _render_widgets_tab(self) -> None:
         with Card("##card_inputs", self._t("路径选择 (PathPicker) 与步进器 (int_stepper)", "PathPicker & int_stepper", "PathPicker と int_stepper")):
@@ -687,6 +783,45 @@ class ImGuiKitDemoApp(DesktopApp):
             StatusBadge(txt, tone=tone).render()
             imgui.same_line()
         imgui.new_line()
+
+    def _render_form_subtab(self) -> None:
+        imgui.spacing()
+        self.demo_search.render()
+        imgui.spacing()
+        with FormGrid("##demo_form_grid", label_width=130.0) as form:
+            form.section(self._t("连接参数 (FormGrid)", "Connection (FormGrid)", "接続設定"))
+            form.kv(self._t("当前版本", "Version", "バージョン"), f"imgui-kit v{__version__}", copyable=True)
+            def _host_inp():
+                _, self._form_host = imgui.input_text("##fg_host", self._form_host)
+            form.row(self._t("主机地址", "Host", "ホスト"), _host_inp)
+            form.row(self._t("主题强调色", "Accent Color", "アクセント色"), self.demo_color.render)
+        imgui.spacing()
+        with self.demo_accordion as opened:
+            if opened:
+                if imgui.button("Info Toast"):
+                    self.toast("Syncing workspace metadata...", "info", title="Info")
+                imgui.same_line()
+                if imgui.button("Success Toast"):
+                    self.toast("Configuration saved!", "ok", title="Success")
+                imgui.same_line()
+                if imgui.button("Warn Toast"):
+                    self.toast("Retrying connection (2/3)...", "warn", title="Warning")
+                imgui.same_line()
+                if imgui.button("Error Toast"):
+                    self.toast("Device unreachable.", "err", title="Error")
+
+    def _render_dashboard_tab(self) -> None:
+        avail_w = imgui.get_content_region_avail().x
+        sp = imgui.get_style().item_spacing.x
+        card_w = max(160.0, (avail_w - sp * 2.0) / 3.0)
+        self.metric_fps.render("60.0", delta="+1.8%", history=self._fps_hist, width=card_w)
+        imgui.same_line()
+        self.metric_lat.render("13.2", delta="-4.1%", delta_tone="ok", history=self._lat_hist, width=card_w)
+        imgui.same_line()
+        self.metric_mem.render("48.4", delta="+2.3%", delta_tone="warn", history=self._mem_hist, width=card_w)
+        imgui.spacing()
+        with Card("##tree_card", self._t("可搜索树形视图 (TreeView)", "Searchable TreeView", "検索可能ツリービュー"), auto_height=False):
+            self.tree.render(self._tree_roots)
 
     def _render_icons_subtab(self) -> None:
         imgui.spacing()

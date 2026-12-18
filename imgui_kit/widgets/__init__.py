@@ -14,9 +14,11 @@ from .base import (
     resolve_text,
     set_ui_context,
 )
-from .card import Card
+from .card import Card, CollapsibleCard
 from .code_editor import CodeEditor
+from .command_palette import CommandItem, CommandPalette
 from .console import LogConsole, LogEntry, LogLevel
+from .form import ColorPickerButton, FormGrid, SearchInput
 from .helpers import (
     center_next_modal,
     copy_text,
@@ -28,13 +30,16 @@ from .helpers import (
     trim_label,
 )
 from .image_preview import ImagePreview
+from .metrics import MetricCard, MetricTone, Sparkline
 from .modal import MessageDialog, ModalDialog, ProgressModal, ShortcutDialog
 from .path_picker import PathMode, PathPicker
 from .splitter import SplitPane
 from .status import BadgeTone, StatusBadge, StatusBar
 from .table import Column, DataTable
 from .tabs import TabControl, TabItem, TabStyle
+from .toast import ToastItem, ToastManager, ToastTone
 from .toolbar import BUILTIN_ICONS, ButtonVariant, IconButton, IconDrawFn, Toolbar, ToolbarButton, ToolbarCombo, ToolbarItem
+from .tree import TreeNode, TreeView
 
 __all__ = [
     # Base & context
@@ -71,7 +76,13 @@ __all__ = [
     "PathMode",
     "PathPicker",
     "Card",
+    "CollapsibleCard",
     "CodeEditor",
+    "CommandItem",
+    "CommandPalette",
+    "FormGrid",
+    "SearchInput",
+    "ColorPickerButton",
     "ModalDialog",
     "MessageDialog",
     "ProgressModal",
@@ -80,6 +91,14 @@ __all__ = [
     "StatusBadge",
     "StatusBar",
     "ImagePreview",
+    "ToastTone",
+    "ToastItem",
+    "ToastManager",
+    "TreeNode",
+    "TreeView",
+    "MetricTone",
+    "Sparkline",
+    "MetricCard",
     # Low-level helpers (100% backwards-compatible)
     "trim_label",
     "center_next_modal",

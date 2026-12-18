@@ -38,7 +38,7 @@ from .theme import (
     theme_display_name,
     u32,
 )
-from .widgets import render_theme_picker_popup, set_ui_context, tooltip, trim_label
+from .widgets import ToastManager, ToastTone, render_theme_picker_popup, set_ui_context, tooltip, trim_label
 from .win32 import (
     NativeFramelessWindow,
     apply_win11_dark_mode_border,
@@ -124,6 +124,7 @@ class DesktopApp:
             mono_size=float(self.settings.get("mono_font_size", 15.0)),
         )
         self.dialogs = NativeFileDialogManager()
+        self.toasts = ToastManager()
 
         # Runtime state
         self.runner_params: hello_imgui.RunnerParams | None = None
@@ -168,6 +169,17 @@ class DesktopApp:
     def open_theme_popup(self) -> None:
         """Open the topbar theme picker popup on the next frame."""
         self._open_theme_popup = True
+
+    def toast(
+        self,
+        message: str,
+        tone: ToastTone = "info",
+        *,
+        duration: float = 3.0,
+        title: str = "",
+    ) -> int:
+        """Show a non-blocking bottom-right toast notification (thread-safe)."""
+        return self.toasts.show(message, tone, duration=duration, title=title)
 
     def save_settings(self) -> None:
         """Persist theme, fonts, optional window rect, and subclass settings."""
@@ -311,6 +323,7 @@ class DesktopApp:
             or bool(self._resize_edge)
             or self.fonts.is_dialog_active()
             or self.dialogs.is_active()
+            or self.toasts.has_active
             or self.is_busy()
         )
         if self.runner_params is not None:
@@ -361,6 +374,7 @@ class DesktopApp:
 
         self.fonts.render_modal(on_applied=lambda: (None if self._hidden else self.save_settings()))
         self.render_modals()
+        self.toasts.render(theme=self.theme)
         if not self._native_frameless.active:
             self._handle_borderless_edge_resize(vp)
 
