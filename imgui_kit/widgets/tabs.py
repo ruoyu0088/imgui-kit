@@ -261,15 +261,17 @@ class TabControl:
         tab_style: TabStyle = "tabs",
         height: float = 0.0,
         bordered: bool = True,
+        use_child: bool = True,
         theme: ThemePalette | None = None,
     ) -> None:
         """Combined mode: render tab strip above content."""
         th = current_theme(theme)
-        child_flags = imgui.ChildFlags_.borders if bordered else imgui.ChildFlags_.none
-        no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
-        if not imgui.begin_child(f"{self.id}_panel", imgui.ImVec2(0, height), child_flags, no_scroll):
-            imgui.end_child()
-            return
+        if use_child:
+            child_flags = imgui.ChildFlags_.borders if bordered else imgui.ChildFlags_.none
+            no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
+            if not imgui.begin_child(f"{self.id}_panel", imgui.ImVec2(0, height), child_flags, no_scroll):
+                imgui.end_child()
+                return
 
         if tab_style == "tabs":
             self._render_native_tab_bar(render_body_inline=True, theme=th)
@@ -278,4 +280,5 @@ class TabControl:
             imgui.separator()
             self.render_content(bordered=False, height=0.0)
 
-        imgui.end_child()
+        if use_child:
+            imgui.end_child()
