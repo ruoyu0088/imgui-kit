@@ -14,12 +14,18 @@ from .base import Renderable, TextOrFn, current_theme, render_content, resolve_t
 class Card:
     """Rounded bordered section card with title, optional header slot, and no stray scrollbars.
 
-    Usage (declarative):
-        Card("##cfg", "Settings", content=self._draw_cfg).render()
+    Declarative usage:
 
-    Usage (context manager):
-        with Card("##cfg", "Settings"):
-            imgui.text("Inside card")
+    ```python
+    Card("##cfg", "Settings", content=self._draw_cfg).render()
+    ```
+
+    Context-manager usage:
+
+    ```python
+    with Card("##cfg", "Settings"):
+        imgui.text("Inside card")
+    ```
     """
 
     def __init__(
@@ -102,10 +108,13 @@ class Card:
 class CollapsibleCard:
     """Bordered accordion card whose body expands/collapses on header click.
 
-    Usage (context manager):
-        with CollapsibleCard("##adv", "Advanced Options") as opened:
-            if opened:
-                imgui.text("Hidden when collapsed")
+    Example:
+
+    ```python
+    with CollapsibleCard("##adv", "Advanced Options") as opened:
+        if opened:
+            imgui.text("Hidden when collapsed")
+    ```
     """
 
     def __init__(

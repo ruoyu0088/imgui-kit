@@ -21,11 +21,14 @@ _FORM_I18N: dict[str, dict[str, str]] = {
 class FormGrid:
     """Two-column aligned property/form container (fixed label column + full-width control column).
 
-    Usage:
-        with FormGrid("##cfg_form", label_width=120) as form:
-            form.section("General")
-            form.kv("Workspace", "/path/to/ws", copyable=True)
-            form.row("Timeout", lambda: imgui.input_int("##to", val))
+    Example:
+
+    ```python
+    with FormGrid("##cfg_form", label_width=120) as form:
+        form.section("General")
+        form.kv("Workspace", "/path/to/ws", copyable=True)
+        form.row("Timeout", lambda: imgui.input_int("##to", val))
+    ```
     """
 
     def __init__(self, id: str, *, label_width: float = 120.0, borders: bool = False) -> None:

@@ -28,7 +28,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install MkDocs Material & mkdocstrings
-        run: pip install --no-cache-dir mkdocs-material "mkdocstrings[python]"
+        run: pip install --no-cache-dir mkdocs-material "mkdocstrings[python]" ruff
       - name: Build documentation site
         run: mkdocs build --site-dir site
       - uses: actions/configure-pages@v5
