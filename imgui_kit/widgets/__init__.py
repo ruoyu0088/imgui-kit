@@ -28,7 +28,7 @@ from .helpers import (
     trim_label,
 )
 from .image_preview import ImagePreview
-from .modal import MessageDialog, ModalDialog
+from .modal import MessageDialog, ModalDialog, ProgressModal, ShortcutDialog
 from .path_picker import PathMode, PathPicker
 from .splitter import SplitPane
 from .status import BadgeTone, StatusBadge, StatusBar
@@ -74,6 +74,8 @@ __all__ = [
     "CodeEditor",
     "ModalDialog",
     "MessageDialog",
+    "ProgressModal",
+    "ShortcutDialog",
     "BadgeTone",
     "StatusBadge",
     "StatusBar",

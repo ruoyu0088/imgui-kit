@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Callable
+import threading
+from typing import Callable, Sequence
 
 from imgui_bundle import ImVec2, imgui
 
@@ -12,9 +13,9 @@ from .base import Renderable, TextOrFn, current_lang, current_theme, render_cont
 from .helpers import center_next_modal
 
 _MODAL_I18N: dict[str, dict[str, str]] = {
-    "zh": {"ok": "确定", "cancel": "取消"},
-    "en": {"ok": "OK", "cancel": "Cancel"},
-    "ja": {"ok": "OK", "cancel": "キャンセル"},
+    "zh": {"ok": "确定", "cancel": "取消", "close": "关闭"},
+    "en": {"ok": "OK", "cancel": "Cancel", "close": "Close"},
+    "ja": {"ok": "OK", "cancel": "キャンセル", "close": "閉じる"},
 }
 
 
@@ -195,3 +196,139 @@ class MessageDialog:
 
     def render(self, *, theme: ThemePalette | None = None, lang: str | None = None) -> None:
         self._modal.render(theme=theme, lang=lang)
+
+
+class ProgressModal:
+    """Thread-safe non-dismissible busy progress modal for background tasks."""
+
+    def __init__(self, id: str = "##progress_modal", *, width: float = 420.0) -> None:
+        self.id = id
+        self.width = float(width)
+        self._lock = threading.Lock()
+        self._active = False
+        self._title = ""
+        self._status = ""
+        self._progress = 0.0
+
+    @property
+    def active(self) -> bool:
+        with self._lock:
+            return self._active
+
+    def start(self, title: str, status: str = "", progress: float = 0.0) -> None:
+        """Open the modal (safe from UI or background thread)."""
+        with self._lock:
+            self._title = str(title)
+            self._status = str(status)
+            self._progress = max(0.0, min(1.0, float(progress)))
+            self._active = True
+
+    def update(self, progress: float, status: str | None = None) -> None:
+        """Thread-safe progress update (accepts 0.0..1.0 or 0..100 if > 1.0)."""
+        val = float(progress)
+        if val > 1.0:
+            val = val / 100.0
+        with self._lock:
+            self._progress = max(0.0, min(1.0, val))
+            if status is not None:
+                self._status = str(status)
+
+    def finish(self) -> None:
+        """Close the modal (safe from UI or background thread)."""
+        with self._lock:
+            self._active = False
+
+    def render(self, *, theme: ThemePalette | None = None) -> None:
+        th = current_theme(theme)
+        with self._lock:
+            active = self._active
+            title = self._title
+            status = self._status
+            prog = self._progress
+
+        if not active:
+            if imgui.is_popup_open(self.id):
+                if imgui.begin_popup_modal(self.id, None, imgui.WindowFlags_.no_title_bar | imgui.WindowFlags_.no_resize)[0]:
+                    imgui.close_current_popup()
+                    imgui.end_popup()
+            return
+
+        if not imgui.is_popup_open(self.id):
+            imgui.open_popup(self.id)
+
+        center_next_modal((self.width, 0.0))
+        imgui.set_next_window_size(ImVec2(self.width, 0.0), imgui.Cond_.appearing)
+        flags = (
+            imgui.WindowFlags_.no_title_bar
+            | imgui.WindowFlags_.no_resize
+            | imgui.WindowFlags_.always_auto_resize
+        )
+        if imgui.begin_popup_modal(self.id, None, flags)[0]:
+            imgui.text_unformatted(title)
+            imgui.spacing()
+            pct = int(round(prog * 100.0))
+            imgui.progress_bar(prog, ImVec2(-1.0, 22.0), f"{pct}%")
+            if status:
+                imgui.spacing()
+                imgui.text_colored(th.text_muted, status)
+            imgui.end_popup()
+
+
+class ShortcutDialog:
+    """Grouped keyboard-shortcuts cheatsheet modal dialog."""
+
+    def __init__(
+        self,
+        id: str = "##shortcuts_modal",
+        title: TextOrFn = "Keyboard Shortcuts",
+        groups: Sequence[tuple[str, Sequence[tuple[str, str]]]] = (),
+        *,
+        size: tuple[float, float] = (540.0, 440.0),
+        key_col_width: float = 190.0,
+    ) -> None:
+        self.id = id
+        self.title = title
+        self.groups = [(str(g), [(str(k), str(d)) for k, d in items]) for g, items in groups]
+        self.size = (float(size[0]), float(size[1]))
+        self.key_col_width = float(key_col_width)
+        self._open_requested = False
+
+    def open(self) -> None:
+        self._open_requested = True
+
+    def render(self, *, theme: ThemePalette | None = None, lang: str | None = None) -> None:
+        th = current_theme(theme)
+        lc = current_lang(lang)
+        tr = _MODAL_I18N.get(lc, _MODAL_I18N["zh"])
+        popup_title = f"{resolve_text(self.title)}###{self.id}"
+
+        if self._open_requested:
+            imgui.open_popup(popup_title)
+            self._open_requested = False
+
+        center_next_modal(self.size)
+        opened, keep_open = imgui.begin_popup_modal(popup_title, True, imgui.WindowFlags_.no_resize)
+        if not opened:
+            return
+        if not keep_open or imgui.is_key_pressed(imgui.Key.escape, False):
+            imgui.close_current_popup()
+            imgui.end_popup()
+            return
+
+        list_h = max(120.0, self.size[1] - 92.0)
+        if imgui.begin_child(f"{self.id}_list", ImVec2(-1.0, list_h), imgui.ChildFlags_.borders):
+            for g_idx, (group_name, items) in enumerate(self.groups):
+                if g_idx > 0:
+                    imgui.spacing()
+                imgui.text_colored(th.accent, group_name)
+                imgui.separator()
+                for key_txt, desc in items:
+                    imgui.text_unformatted(key_txt)
+                    imgui.same_line(self.key_col_width)
+                    imgui.text_colored(th.text_muted, desc)
+        imgui.end_child()
+
+        imgui.spacing()
+        if imgui.button(f"{tr['close']}###{self.id}_close", ImVec2(100.0, 0.0)):
+            imgui.close_current_popup()
+        imgui.end_popup()

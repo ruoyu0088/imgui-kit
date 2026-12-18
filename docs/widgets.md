@@ -204,25 +204,32 @@ with Card("##settings_card", "Connection Settings"):
 
 ---
 
-## `ModalDialog` & `MessageDialog`
+## `ModalDialog`, `MessageDialog`, `ProgressModal` & `ShortcutDialog`
 
-Centered Dear ImGui modal dialogs with `Esc` close, standard right-aligned OK/Cancel footer buttons, danger button styling, and `confirmed` / `cancelled` signals.
+- **`ModalDialog` & `MessageDialog`**: centered modal dialogs with `Esc` close, OK/Cancel footer buttons, danger button styling, and `confirmed` / `cancelled` signals.
+- **`ProgressModal`**: thread-safe non-dismissible busy progress overlay (`start()`, `update(pct, status)`, `finish()`) for long background tasks (FFmpeg, AI inference, downloads).
+- **`ShortcutDialog`**: grouped keyboard-shortcuts cheatsheet modal styled with your active theme.
 
 ```python
-from imgui_kit import MessageDialog
+from imgui_kit import MessageDialog, ProgressModal, ShortcutDialog
 
 self.msg = MessageDialog("##app_msg")
-
-# Trigger from any button:
-self.msg.confirm(
-    "Delete Environment",
-    "This will permanently remove the environment directory.",
-    danger=True,
-    on_confirm=self.delete_current_env,
+self.busy = ProgressModal("##busy")
+self.shortcuts = ShortcutDialog(
+    "##shortcuts",
+    "Keyboard Shortcuts",
+    [("Playback", [("Space", "Play / Pause"), ("Left / Right", "Step frame")])],
 )
+
+# Trigger from any button or background thread:
+self.busy.start("Exporting MP4", "Preparing...")
+self.busy.update(65, "Encoding frame 420/650...")
+self.busy.finish()
 
 # Call inside DesktopApp.render_modals():
 self.msg.render()
+self.busy.render()
+self.shortcuts.render()
 ```
 
 ---

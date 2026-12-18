@@ -1,6 +1,6 @@
 """imgui-kit: Shared Dear ImGui (imgui-bundle 1.93+) Desktop Shell & Toolkit."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 from .app import DesktopApp
 from .dialogs import NativeFileDialogManager
@@ -66,7 +66,9 @@ from .widgets import (
     ModalDialog,
     PathMode,
     PathPicker,
+    ProgressModal,
     Renderable,
+    ShortcutDialog,
     SplitPane,
     StatusBadge,
     StatusBar,
@@ -202,6 +204,8 @@ __all__ = [
     "CodeEditor",
     "ModalDialog",
     "MessageDialog",
+    "ProgressModal",
+    "ShortcutDialog",
     "BadgeTone",
     "StatusBadge",
     "StatusBar",

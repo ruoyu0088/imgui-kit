@@ -19,6 +19,8 @@ from imgui_kit import (
     MessageDialog,
     ModalDialog,
     PathPicker,
+    ProgressModal,
+    ShortcutDialog,
     Signal,
     SplitPane,
     StatusBadge,
@@ -191,7 +193,7 @@ class WidgetLogicTests(unittest.TestCase):
         self.assertEqual(len(tb.items), 4)
 
     def test_p1_widgets_and_version(self) -> None:
-        self.assertEqual(__version__, "0.3.0")
+        self.assertEqual(__version__, "0.4.0")
 
         paths: list[str] = []
         picker = PathPicker("##p", value="", mode="folder", on_change=paths.append)
@@ -216,6 +218,18 @@ class WidgetLogicTests(unittest.TestCase):
         prev = ImagePreview("##prev")
         self.assertFalse(prev.has_image)
         self.assertEqual(prev.image_size, (0, 0))
+
+        pm = ProgressModal("##pm")
+        self.assertFalse(pm.active)
+        pm.start("Exporting", "Step 1", 0.2)
+        self.assertTrue(pm.active)
+        pm.update(55, "Step 2")
+        pm.finish()
+        self.assertFalse(pm.active)
+
+        sd = ShortcutDialog("##sd", "Shortcuts", [("General", [("Space", "Play")])])
+        sd.open()
+        self.assertTrue(sd._open_requested)
 
     def test_code_editor_file_io_and_signals(self) -> None:
         saved_texts: list[str] = []
