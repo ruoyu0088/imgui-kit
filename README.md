@@ -24,6 +24,16 @@ cd imgui-kit
 pip install -e .
 ```
 
+### Run the Interactive Showcase Demo
+
+Try every widget, theme, language (`zh`/`en`/`ja`), font reload, and thread-safe signal in one app:
+
+```bash
+python -m imgui_kit.demo
+# or:
+imgui-kit-demo --theme nord --lang en
+```
+
 ### Requirements
 
 - Python `>= 3.10`
@@ -405,3 +415,4 @@ run_screenshot_test(
 | `imgui_kit.gl_texture` | `GLTexture` zero-dependency OpenGL 2D RGBA texture wrapper. |
 | `imgui_kit.win32` | `NativeFramelessWindow` (Chrome/VS Code-style Aero Snap), Win11 rounded corners/borders, PNG/ICO window icons. |
 | `imgui_kit.testing` | `run_screenshot_test` and `save_rgba_png` hidden-window PNG capture. |
+| `imgui_kit.demo` | Interactive showcase app (`python -m imgui_kit.demo`) demonstrating every widget and feature. |

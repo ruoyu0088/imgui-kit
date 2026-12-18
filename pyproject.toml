@@ -12,5 +12,8 @@ dependencies = [
     "imgui-bundle>=1.93",
 ]
 
+[project.scripts]
+imgui-kit-demo = "imgui_kit.demo:main"
+
 [tool.setuptools.packages.find]
 include = ["imgui_kit*"]

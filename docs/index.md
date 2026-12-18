@@ -29,6 +29,16 @@ cd imgui-kit
 pip install -e .
 ```
 
+### Interactive Showcase Demo
+
+Launch the built-in showcase app to explore every widget, theme, language, and signal interactively:
+
+```bash
+python -m imgui_kit.demo
+# or:
+imgui-kit-demo --theme nord --lang en
+```
+
 ### Requirements
 
 - Python `>= 3.10`
@@ -91,3 +101,4 @@ if __name__ == "__main__":
 | `imgui_kit.gl_texture` | `GLTexture` zero-dependency OpenGL 2D RGBA texture wrapper. |
 | `imgui_kit.win32` | `NativeFramelessWindow` (Aero Snap), Win11 rounded corners/borders, PNG/ICO window icons. |
 | `imgui_kit.testing` | `run_screenshot_test` and `save_rgba_png` hidden-window PNG capture. |
+| `imgui_kit.demo` | Interactive showcase app (`python -m imgui_kit.demo`) demonstrating every widget and feature. |

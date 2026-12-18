@@ -1,0 +1,723 @@
+"""Interactive showcase demonstrating all features of imgui-kit.
+
+Run directly with:
+    python -m imgui_kit.demo
+    python -m imgui_kit.demo --theme nord --lang en
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+import threading
+import time
+from typing import Any
+
+from imgui_bundle import ImVec2, imgui
+
+from . import (
+    BUILTIN_ICONS,
+    Card,
+    CodeEditor,
+    Column,
+    DataTable,
+    DesktopApp,
+    IconButton,
+    ImagePreview,
+    LogConsole,
+    MessageDialog,
+    ModalDialog,
+    PathPicker,
+    Signal,
+    SplitPane,
+    StatusBadge,
+    StatusBar,
+    TabControl,
+    TabItem,
+    ThemeConfig,
+    ThemePalette,
+    Toolbar,
+    ToolbarButton,
+    ToolbarCombo,
+    __version__,
+    accent_button,
+    danger_button,
+    int_stepper,
+    list_themes,
+    purple_button,
+    success_button,
+    teal_button,
+    theme_display_name,
+)
+
+_LANG_CODES = ("zh", "en", "ja")
+_LANG_LABELS = ["中文", "English", "日本語"]
+
+_SAMPLE_SNIPPETS: dict[str, str] = {
+    "Python": '''"""Example imgui-kit DesktopApp with Signal & TabControl."""
+from imgui_bundle import imgui
+from imgui_kit import DesktopApp, Signal, TabControl, TabItem, accent_button
+
+
+class HelloApp(DesktopApp):
+    def __init__(self) -> None:
+        super().__init__(app_id="Demo.Hello", title="Hello imgui-kit")
+        self.count = 0
+        self.clicked: Signal[[int]] = Signal()
+        self.clicked.connect(lambda n: print(f"Clicked {n} times"))
+
+    def render_body(self) -> None:
+        with accent_button(self.theme):
+            if imgui.button(f"Click me ({self.count})"):
+                self.count += 1
+                self.clicked.emit(self.count)
+''',
+    "TOML": '''[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "imgui-kit"
+version = "0.3.0"
+requires-python = ">=3.10"
+dependencies = ["imgui-bundle>=1.93"]
+''',
+    "JSON": '''{
+  "name": "imgui-kit",
+  "version": "0.3.0",
+  "themes": 12,
+  "languages": ["zh", "en", "ja"],
+  "features": ["DesktopApp", "TabControl", "Toolbar", "DataTable", "SplitPane", "LogConsole", "CodeEditor"]
+}
+''',
+    "C++": '''#include <iostream>
+#include <vector>
+
+int main() {
+    std::vector<int> values = {1, 2, 3, 5, 8, 13};
+    for (int v : values) {
+        std::cout << "fib = " << v << "\\n";
+    }
+    return 0;
+}
+''',
+    "Markdown": '''# imgui-kit Showcase
+
+- **Borderless Win11 Shell** with native Aero Snap (`Win+Up/Down/Left/Right`)
+- **12 Trilingual Themes** + app-pinned `ThemeConfig`
+- **Reusable Widgets**: `TabControl`, `Toolbar`, `DataTable`, `SplitPane`, `LogConsole`, `CodeEditor`
+''',
+}
+
+
+def _build_sample_rows(count: int = 120) -> list[dict[str, Any]]:
+    kinds = ("conda", "pypi", "editable", "system")
+    statuses = ("Latest", "Update", "Dev", "Pinned")
+    names = (
+        "imgui-bundle", "imgui-kit", "numpy", "scipy", "flask", "httpx",
+        "pydantic", "rich", "pillow", "pyyaml", "pytest", "ruff",
+        "mypy", "uvicorn", "fastapi", "sqlalchemy", "click", "tomlkit",
+    )
+    rows: list[dict[str, Any]] = []
+    for i in range(count):
+        base = names[i % len(names)]
+        suffix = "" if i < len(names) else f"-{i // len(names) + 1}"
+        rows.append(
+            {
+                "id": f"pkg_{i}",
+                "name": f"{base}{suffix}",
+                "version": f"{(i % 4) + 1}.{(i * 3) % 12}.{i % 9}",
+                "kind": kinds[i % len(kinds)],
+                "size_kb": 120 + ((i * 731) % 28000),
+                "status": statuses[i % len(statuses)],
+            }
+        )
+    return rows
+
+
+def _make_procedural_rgba(pattern: str, w: int = 96, h: int = 96) -> bytes:
+    buf = bytearray(w * h * 4)
+    for y in range(h):
+        for x in range(w):
+            i = (y * w + x) * 4
+            if pattern == "pixel":
+                cx, cy = (x // 6) - 8, (y // 6) - 8
+                d = math.hypot(cx, cy)
+                if d < 5.2:
+                    r, g, b = 250, 204, 21
+                elif d < 6.8:
+                    r, g, b = 59, 130, 246
+                else:
+                    chk = ((x // 6) + (y // 6)) % 2
+                    r, g, b = (30, 41, 59) if chk else (15, 23, 42)
+            elif pattern == "plasma":
+                v = (
+                    math.sin(x * 0.12)
+                    + math.sin(y * 0.12)
+                    + math.sin((x + y) * 0.08)
+                ) / 3.0
+                r = int(127 + 127 * math.sin(v * math.pi))
+                g = int(127 + 127 * math.sin(v * math.pi + 2.1))
+                b = int(127 + 127 * math.sin(v * math.pi + 4.2))
+            else:  # gradient
+                r = int(x * 255 / max(1, w - 1))
+                g = int(y * 255 / max(1, h - 1))
+                b = 215
+            buf[i] = max(0, min(255, r))
+            buf[i + 1] = max(0, min(255, g))
+            buf[i + 2] = max(0, min(255, b))
+            buf[i + 3] = 255
+    return bytes(buf)
+
+
+class ImGuiKitDemoApp(DesktopApp):
+    """Full-featured interactive showcase of every imgui-kit component."""
+
+    def __init__(self, *, initial_theme: str = "dark", initial_lang: str = "zh") -> None:
+        self._lang_idx = _LANG_CODES.index(initial_lang) if initial_lang in _LANG_CODES else 0
+        self._compact_style = False
+
+        super().__init__(
+            app_id="ImGuiKit.ShowcaseDemo",
+            title=f"imgui-kit v{__version__} Showcase",
+            window_title="imgui-kit Showcase",
+            size=(1240, 800),
+            min_size=(900, 600),
+            default_theme=initial_theme,
+            restore_geometry=False,
+        )
+
+        # ---- State ----
+        self._stepper_val = 42
+        self._worker_running = False
+        self._worker_progress: float | None = None
+        self._preview_pattern = "gradient"
+        self._rows = _build_sample_rows(120)
+        self._editor_langs = list(_SAMPLE_SNIPPETS.keys())
+        self._editor_lang_idx = 0
+
+        # ---- Thread-safe Signals ----
+        self.job_progress: Signal[[float, str]] = Signal()
+        self.job_finished: Signal[[str]] = Signal()
+        self.job_progress.connect(self._on_job_progress)
+        self.job_finished.connect(self._on_job_finished)
+
+        # ---- LogConsole ----
+        self.console = LogConsole(
+            "##demo_console",
+            title=lambda: self._t("控制台日志", "Console Log", "コンソールログ"),
+            show_filter=True,
+            on_clear=lambda: self.statusbar.set_status(self._t("日志已清空", "Log cleared", "ログをクリアしました"), "muted"),
+        )
+        self.console.append(f"imgui-kit v{__version__} showcase started.", "ok")
+        self.console.append("Try switching themes, languages, fonts, dragging edges, or Win+Left/Right/Up!", "info")
+
+        # ---- Dialogs ----
+        self.msg = MessageDialog("##demo_msg")
+        self._custom_modal_text = "Hello from ModalDialog!"
+        self.custom_modal = ModalDialog(
+            "##demo_custom_modal",
+            title=lambda: self._t("自定义模态弹窗", "Custom ModalDialog", "カスタムモーダル"),
+            content=self._render_custom_modal_body,
+            size=(440.0, 0.0),
+            on_confirm=lambda: self.console.append(f"Modal confirmed: {self._custom_modal_text}", "ok"),
+            on_cancel=lambda: self.console.append("Modal cancelled.", "muted"),
+        )
+
+        # ---- PathPickers ----
+        self.file_picker = PathPicker(
+            "##demo_file_picker",
+            value="",
+            mode="file",
+            label=lambda: self._t("选择文件:", "File:", "ファイル:"),
+            hint=lambda: self._t("选择一个文件或图片...", "Pick a file or image...", "ファイルまたは画像を選択..."),
+            filters=["All Files", "*.*", "Images", "*.png *.jpg *.bmp"],
+            show_open_btn=True,
+            on_change=lambda p: self.console.append(f"File selected: {p}", "info"),
+        )
+        self.folder_picker = PathPicker(
+            "##demo_folder_picker",
+            value="",
+            mode="folder",
+            label=lambda: self._t("选择目录:", "Folder:", "フォルダー:"),
+            hint=lambda: self._t("选择一个工作目录...", "Pick a workspace folder...", "フォルダーを選択..."),
+            show_open_btn=True,
+            on_change=lambda p: self.console.append(f"Folder selected: {p}", "info"),
+        )
+        self.image_picker = PathPicker(
+            "##demo_img_picker",
+            value="",
+            mode="file",
+            label=lambda: self._t("加载本地图片:", "Load Image:", "画像を読み込む:"),
+            filters=["Images", "*.png *.jpg *.bmp"],
+            on_change=self._on_load_image_file,
+        )
+
+        # ---- ImagePreview ----
+        self.preview = ImagePreview("##demo_preview", nearest=False)
+
+        # ---- DataTable ----
+        self.table = DataTable[dict[str, Any]](
+            "##demo_table",
+            [
+                Column("name", lambda: self._t("包名", "Package", "パッケージ"), lambda r: r["name"], width=190),
+                Column("version", lambda: self._t("版本", "Version", "バージョン"), lambda r: r["version"], width=100),
+                Column("kind", lambda: self._t("类型", "Kind", "種類"), lambda r: r["kind"], width=95, align="center"),
+                Column(
+                    "size_kb",
+                    lambda: self._t("大小 (KB)", "Size (KB)", "サイズ (KB)"),
+                    lambda r: r["size_kb"],
+                    width=110,
+                    align="right",
+                    cell_renderer=lambda r, _i: imgui.text_unformatted(f"{r['size_kb']:,} KB"),
+                ),
+                Column(
+                    "status",
+                    lambda: self._t("状态", "Status", "状態"),
+                    lambda r: r["status"],
+                    stretch=True,
+                    cell_renderer=self._render_status_cell,
+                ),
+            ],
+            row_key=lambda r: r["id"],
+            searchable=True,
+            multi_select=True,
+            on_select=self._on_table_select,
+            on_double_click=self._on_table_activate,
+            context_menu=self._render_table_context_menu,
+        )
+
+        # ---- CodeEditor ----
+        self.editor = CodeEditor(
+            "##demo_code_editor",
+            text=_SAMPLE_SNIPPETS["Python"],
+            language="Python",
+            show_toolbar=True,
+            on_change=lambda _t: None,
+            on_save=self._on_editor_save,
+        )
+
+        # ---- Nested TabControl (inside Overview tab) ----
+        self.sub_tabs = TabControl(
+            "##demo_sub_tabs",
+            [
+                TabItem("buttons", lambda: self._t("按钮与徽章", "Buttons & Badges", "ボタンとバッジ"), self._render_buttons_subtab),
+                TabItem("icons", lambda: self._t("内置矢量图标", "Built-in Icons", "内蔵アイコン"), self._render_icons_subtab),
+                TabItem("themes", lambda: self._t("12 套全局主题", "12 Global Themes", "12 テーマ"), self._render_themes_subtab),
+            ],
+            active_key="buttons",
+        )
+
+        # ---- Main decoupled Titlebar TabControl ----
+        self.main_tabs = TabControl(
+            "##demo_main_tabs",
+            [
+                TabItem("widgets", lambda: self._t("控件总览", "Widgets", "ウィジェット"), self._render_widgets_tab),
+                TabItem("table", lambda: self._t("数据表格", "DataTable", "テーブル"), self._render_table_tab),
+                TabItem("editor", lambda: self._t("代码编辑", "CodeEditor", "エディター"), self._render_editor_tab, badge=lambda: " *" if self.editor.is_dirty else ""),
+                TabItem("media", lambda: self._t("图像与信号", "Media & Signals", "画像・シグナル"), self._render_media_tab),
+            ],
+            active_key="widgets",
+            on_change=lambda k: self.console.append(f"TabControl -> switched to '{k}'", "info"),
+        )
+
+        # ---- Horizontal & Vertical SplitPanes ----
+        self.h_split = SplitPane(
+            "##demo_hsplit",
+            self._render_sidebar,
+            lambda: self.main_tabs.render_content(bordered=False),
+            orientation="horizontal",
+            size=220.0,
+            min_size=160.0,
+            max_size=380.0,
+            min_other=420.0,
+            on_collapsed_changed=lambda c: self.console.append(f"Sidebar {'collapsed' if c else 'expanded'}", "muted"),
+        )
+        self.v_split = SplitPane(
+            "##demo_vsplit",
+            self.h_split,
+            self.console,
+            orientation="vertical",
+            size=175.0,
+            fixed_pane="second",
+            min_size=100.0,
+            max_size=360.0,
+            min_other=220.0,
+            on_collapsed_changed=lambda c: self.console.append(f"Console {'collapsed' if c else 'expanded'}", "muted"),
+        )
+
+        # ---- Topbar Right Toolbar ----
+        self.conn_badge = StatusBadge(
+            lambda: self._t("运行中…", "Running...", "実行中…") if self._worker_running else self._t("就绪", "Ready", "準備完了"),
+            tone=lambda: "info" if self._worker_running else "ok",
+        )
+        self.topbar_toolbar = Toolbar(
+            [
+                self.conn_badge,
+                "|",
+                ToolbarCombo(
+                    "##demo_lang_cb",
+                    items=lambda: _LANG_LABELS,
+                    selected_index=lambda: self._lang_idx,
+                    on_change=self._on_lang_changed,
+                    width=96.0,
+                    tooltip=lambda: self._t("切换界面语言 (中/英/日)", "Switch UI Language (zh/en/ja)", "UI 言語を切り替え"),
+                ),
+                IconButton(
+                    "##tb_run",
+                    "play",
+                    self._start_demo_worker,
+                    variant="accent",
+                    disabled=lambda: self._worker_running,
+                    tooltip=lambda: self._t("运行后台线程任务 (演示 emit_queued)", "Run background worker (Signal.emit_queued)", "バックグラウンド処理を実行"),
+                ),
+                IconButton(
+                    "##tb_menu",
+                    "layers",
+                    popup_renderer=self._render_quick_menu,
+                    tooltip=lambda: self._t("快捷菜单", "Quick Actions", "クイックメニュー"),
+                ),
+                IconButton(
+                    "##tb_sb",
+                    "sidebar",
+                    self.h_split.toggle_collapsed,
+                    active=lambda: not self.h_split.collapsed,
+                    tooltip=lambda: self._t("切换左侧导航栏", "Toggle Sidebar", "サイドバー切替"),
+                ),
+                IconButton(
+                    "##tb_con",
+                    "console",
+                    self.v_split.toggle_collapsed,
+                    active=lambda: not self.v_split.collapsed,
+                    tooltip=lambda: self._t("切换底部控制台", "Toggle Console", "コンソール切替"),
+                ),
+            ],
+            gap=6.0,
+        )
+
+        # ---- StatusBar ----
+        self.statusbar = StatusBar(
+            "##demo_statusbar",
+            text=lambda: self._t(
+                "提示：支持 Win+↑/↓/←/→、拖边贴靠、双击标题栏最大化、8方向边缘缩放",
+                "Tip: Supports Win+Up/Down/Left/Right, Aero Snap, double-click maximize & 8-way resize",
+                "ヒント：Win+↑/↓/←/→・画面端スナップ・ダブルクリック最大化・8方向リサイズ対応",
+            ),
+            tone="muted",
+            progress=lambda: self._worker_progress,
+            right_items=[
+                lambda: theme_display_name(self.theme, self.get_ui_language()),
+                f"imgui-kit v{__version__}",
+            ],
+        )
+
+    # ---- Helper for trilingual demo labels ----
+    def _t(self, zh: str, en: str, ja: str) -> str:
+        code = self.get_ui_language()
+        return en if code == "en" else (ja if code == "ja" else zh)
+
+    # ---- DesktopApp hooks ----
+    def get_ui_language(self) -> str:
+        return _LANG_CODES[self._lang_idx]
+
+    def is_busy(self) -> bool:
+        return self._worker_running
+
+    def on_post_init(self) -> None:
+        self._apply_preview_pattern("gradient")
+
+    def on_theme_changed(self, theme: ThemePalette) -> None:
+        self.console.append(f"Theme switched -> {theme.name} ({theme_display_name(theme, self.get_ui_language())})", "ok")
+
+    def on_fonts_reloaded(self) -> None:
+        self.console.append(
+            f"Fonts reloaded -> UI {self.fonts.ui_size:.0f}px / Mono {self.fonts.mono_size:.0f}px",
+            "ok",
+        )
+
+    def on_before_exit(self) -> None:
+        self.preview.destroy()
+
+    def measure_topbar_left(self) -> float:
+        return 14.0 + self.main_tabs.measure_tabs("pills", gap=6.0)
+
+    def render_topbar_left(self) -> None:
+        frame_h = imgui.get_frame_height()
+        p_sep = imgui.get_cursor_screen_pos()
+        dl = imgui.get_window_draw_list()
+        dl.add_line(
+            ImVec2(p_sep.x + 2.0, p_sep.y + 4.0),
+            ImVec2(p_sep.x + 2.0, p_sep.y + frame_h - 4.0),
+            self.theme.u32(self.theme.border),
+            1.2,
+        )
+        imgui.dummy(ImVec2(10.0, frame_h))
+        imgui.same_line(0, 4.0)
+        self.main_tabs.render_tabs("pills", gap=6.0)
+
+    def measure_topbar_extra(self) -> float:
+        return self.topbar_toolbar.measure_width()
+
+    def render_topbar_extra(self) -> None:
+        self.topbar_toolbar.render()
+
+    def render_body(self) -> None:
+        sb_h = self.statusbar.measure_height()
+        body_h = max(160.0, imgui.get_content_region_avail().y - sb_h - imgui.get_style().item_spacing.y)
+        self.v_split.render(0.0, body_h)
+        self.statusbar.render(height=sb_h)
+
+    def render_modals(self) -> None:
+        self.msg.render()
+        self.custom_modal.render()
+
+    # ---- Actions & Callbacks ----
+    def _on_lang_changed(self, idx: int, label: str) -> None:
+        self._lang_idx = idx
+        self.console.append(f"Language switched -> {label} ({self.get_ui_language()})", "info")
+
+    def _toggle_compact_style(self) -> None:
+        self._compact_style = not self._compact_style
+        if self._compact_style:
+            self.set_theme_config(ThemeConfig(window_padding=(6.0, 4.0), frame_padding=(6.0, 2.5), item_spacing=(4.0, 3.0), frame_rounding=2.0))
+            self.console.append("ThemeConfig -> Compact density applied (persists across theme switches)", "ok")
+        else:
+            self.set_theme_config(None)
+            self.console.append("ThemeConfig -> Reset to theme defaults", "info")
+
+    def _start_demo_worker(self) -> None:
+        if self._worker_running:
+            return
+        self._worker_running = True
+        self._worker_progress = 0.0
+        self.console.append("$ worker --simulate-async-signals", "cmd")
+
+        def _run() -> None:
+            steps = 20
+            for i in range(1, steps + 1):
+                time.sleep(0.08)
+                self.job_progress.emit_queued(i / steps, f"Background step {i}/{steps}")
+            self.job_finished.emit_queued("Background task finished via Signal.emit_queued()!")
+
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _on_job_progress(self, ratio: float, msg: str) -> None:
+        self._worker_progress = ratio
+        if int(ratio * 100) % 25 == 0:
+            self.console.append(f"  {msg} ({int(ratio * 100)}%)", "info")
+
+    def _on_job_finished(self, summary: str) -> None:
+        self._worker_running = False
+        self._worker_progress = None
+        self.console.append(summary, "ok")
+
+    def _apply_preview_pattern(self, pattern: str) -> None:
+        self._preview_pattern = pattern
+        self.preview.nearest = pattern == "pixel"
+        if self.preview._tex is not None:
+            self.preview.destroy()
+        self.preview.set_rgba(_make_procedural_rgba(pattern, 96, 96), 96, 96)
+
+    def _on_load_image_file(self, path: str) -> None:
+        if path and self.preview.set_file(path):
+            self.console.append(f"Loaded image into ImagePreview: {path}", "ok")
+        elif path:
+            self.console.append(f"Failed to decode image: {path}", "err")
+
+    def _on_table_select(self, rows: list[dict[str, Any]]) -> None:
+        if rows:
+            self.console.append(f"DataTable selected {len(rows)} row(s): {rows[0]['name']}", "muted")
+
+    def _on_table_activate(self, row: dict[str, Any]) -> None:
+        self.console.append(f"DataTable double-clicked: {row['name']} ({row['version']})", "ok")
+        self.msg.info(
+            row["name"],
+            f"Version: {row['version']}\nKind: {row['kind']}\nSize: {row['size_kb']:,} KB\nStatus: {row['status']}",
+        )
+
+    def _on_editor_save(self, text: str) -> None:
+        self.editor.mark_clean()
+        lines = len(text.splitlines())
+        self.console.append(f"CodeEditor saved ({self.editor.language}, {lines} lines).", "ok")
+
+    # ---- Sub-renderers ----
+    def _render_quick_menu(self) -> None:
+        if imgui.menu_item_simple(self._t("打开信息弹窗", "Show Info Dialog", "情報ダイアログを表示")):
+            self.msg.info("imgui-kit", f"Running imgui-kit v{__version__} with 12 global themes!")
+        if imgui.menu_item_simple(self._t("打开危险确认弹窗", "Show Confirm Dialog", "確認ダイアログを表示")):
+            self.msg.confirm(
+                self._t("确认操作", "Confirm Action", "操作の確認"),
+                self._t("这是一个危险操作确认弹窗示例，点击确认仅记录日志。", "Demo danger confirm dialog. Clicking confirm only logs a message.", "デモ用の確認ダイアログです。"),
+                danger=True,
+                on_confirm=lambda: self.console.append("Danger confirm accepted!", "warn"),
+            )
+        if imgui.menu_item_simple(self._t("打开自定义弹窗", "Show Custom Modal", "カスタムモーダルを表示")):
+            self.custom_modal.open()
+        imgui.separator()
+        if imgui.menu_item_simple(self._t("切换紧凑布局 (ThemeConfig)", "Toggle Compact ThemeConfig", "コンパクト表示切替"), "", self._compact_style):
+            self._toggle_compact_style()
+
+    def _render_custom_modal_body(self) -> None:
+        imgui.text_wrapped(self._t("ModalDialog 支持任意自定义内容，自动居中并支持 Esc 关闭。", "ModalDialog accepts any custom Renderable, auto-centers, and closes on Esc.", "ModalDialog は任意のコンテンツを中央表示し、Esc で閉じられます。"))
+        imgui.spacing()
+        imgui.set_next_item_width(-1)
+        _, self._custom_modal_text = imgui.input_text("##modal_inp", self._custom_modal_text)
+
+    def _render_sidebar(self) -> None:
+        with Card("##sb_card", self._t("功能导航", "Navigation", "ナビゲーション"), auto_height=False, scrollable=True):
+            items = [
+                ("widgets", self._t("控件总览", "Widgets & Cards", "ウィジェット")),
+                ("table", self._t("虚拟化表格 (120行)", "DataTable (120 rows)", "データテーブル")),
+                ("editor", self._t("代码编辑器", "CodeEditor", "コードエディター")),
+                ("media", self._t("图像预览与信号", "Media & Signals", "画像・シグナル")),
+            ]
+            for key, lbl in items:
+                if imgui.selectable(f"{lbl}##nav_{key}", self.main_tabs.active_key == key)[0]:
+                    self.main_tabs.select(key)
+
+            imgui.spacing()
+            imgui.separator()
+            imgui.spacing()
+            imgui.text_colored(self.theme.text_muted, self._t("快捷体验", "Quick Demos", "クイック体験"))
+            if imgui.button(self._t("切换紧凑 ThemeConfig", "Toggle ThemeConfig", "ThemeConfig 切替"), ImVec2(-1, 0)):
+                self._toggle_compact_style()
+            if imgui.button(self._t("触发跨线程 Signal", "Run Async Signal", "非同期シグナル実行"), ImVec2(-1, 0)):
+                self._start_demo_worker()
+            if imgui.button(self._t("打开字体设置", "Open Font Settings", "フォント設定を開く"), ImVec2(-1, 0)):
+                self.fonts.open_modal()
+            if imgui.button(self._t("切换主题菜单", "Open Theme Menu", "テーマメニュー"), ImVec2(-1, 0)):
+                self.open_theme_popup()
+
+    def _render_widgets_tab(self) -> None:
+        with Card("##card_inputs", self._t("路径选择 (PathPicker) 与步进器 (int_stepper)", "PathPicker & int_stepper", "PathPicker と int_stepper")):
+            self.file_picker.render()
+            self.folder_picker.render()
+            imgui.align_text_to_frame_padding()
+            imgui.text_unformatted(self._t("数值步进 (支持键盘↑↓ / Shift / 滚轮):", "Numeric Stepper (Up/Down / Shift / Wheel):", "数値ステッパー (↑↓ / Shift / ホイール):"))
+            imgui.same_line()
+            changed, self._stepper_val = int_stepper("##demo_step", self._stepper_val, 0, 1000, step=1, fast_step=10, width=130.0)
+            if changed:
+                self.console.append(f"int_stepper -> {self._stepper_val}", "muted")
+
+        imgui.spacing()
+        self.sub_tabs.render(tab_style="tabs", bordered=True)
+
+    def _render_buttons_subtab(self) -> None:
+        imgui.spacing()
+        with accent_button(self.theme):
+            if imgui.button("Accent"):
+                self.console.append("Clicked Accent button", "info")
+        imgui.same_line()
+        with success_button(self.theme):
+            if imgui.button("Success"):
+                self.console.append("Clicked Success button", "ok")
+        imgui.same_line()
+        with danger_button(self.theme):
+            if imgui.button("Danger"):
+                self.msg.confirm("Danger Action", "Triggering MessageDialog.confirm(danger=True).", danger=True)
+        imgui.same_line()
+        with purple_button(self.theme):
+            if imgui.button("Purple"):
+                self.custom_modal.open()
+        imgui.same_line()
+        with teal_button(self.theme):
+            if imgui.button("Teal"):
+                self.msg.info("MessageDialog.info", "Clean centered modal dialog with Esc-to-close.")
+
+        imgui.spacing()
+        for txt, tone in (("Online", "ok"), ("Syncing", "info"), ("Warning", "warn"), ("Error", "err"), ("Idle", "muted")):
+            StatusBadge(txt, tone=tone).render()
+            imgui.same_line()
+        imgui.new_line()
+
+    def _render_icons_subtab(self) -> None:
+        imgui.spacing()
+        imgui.text_colored(self.theme.text_muted, f"BUILTIN_ICONS ({len(BUILTIN_ICONS)}):")
+        imgui.spacing()
+        for idx, name in enumerate(BUILTIN_ICONS):
+            if idx > 0 and idx % 7 != 0:
+                imgui.same_line(0, 8.0)
+            IconButton(
+                f"##ico_demo_{name}",
+                name,
+                on_click=lambda n=name: self.console.append(f"IconButton clicked: '{n}'", "info"),
+                tooltip=name,
+            ).render()
+
+    def _render_themes_subtab(self) -> None:
+        imgui.spacing()
+        lang = self.get_ui_language()
+        for idx, pal in enumerate(list_themes()):
+            if idx > 0 and idx % 4 != 0:
+                imgui.same_line()
+            lbl = theme_display_name(pal, lang)
+            is_cur = pal.name == self.theme.name
+            if is_cur:
+                with accent_button(self.theme):
+                    imgui.button(f"{lbl}##th_{pal.name}", ImVec2(190, 0))
+            else:
+                if imgui.button(f"{lbl}##th_{pal.name}", ImVec2(190, 0)):
+                    self.request_theme(pal.name)
+
+    def _render_table_tab(self) -> None:
+        with Card("##tbl_card", self._t("虚拟化数据表格 (支持排序、搜索、多选、右键菜单、双击)", "Virtualized DataTable (Sort / Search / Multi-Select / Context Menu)", "仮想化データテーブル"), auto_height=False):
+            self.table.render(self._rows)
+
+    def _render_status_cell(self, row: dict[str, Any], _idx: int) -> None:
+        st = row["status"]
+        col = self.theme.green if st == "Latest" else (self.theme.amber if st == "Update" else (self.theme.accent if st == "Dev" else self.theme.text_muted))
+        imgui.text_colored(col, st)
+
+    def _render_table_context_menu(self, row: dict[str, Any], selected: list[dict[str, Any]]) -> None:
+        if imgui.menu_item_simple(f"Inspect {row['name']}"):
+            self._on_table_activate(row)
+        if imgui.menu_item_simple(f"Log {len(selected)} selected row(s)"):
+            self.console.append("Selected: " + ", ".join(r["name"] for r in selected[:5]), "info")
+
+    def _render_editor_tab(self) -> None:
+        def _lang_header() -> None:
+            imgui.same_line(0, 14.0)
+            imgui.set_next_item_width(130.0)
+            ch, new_i = imgui.combo("##ed_lang", self._editor_lang_idx, self._editor_langs)
+            if ch and 0 <= new_i < len(self._editor_langs):
+                self._editor_lang_idx = new_i
+                lang_name = self._editor_langs[new_i]
+                self.editor.set_language(lang_name)
+                self.editor.set_text(_SAMPLE_SNIPPETS[lang_name], mark_clean=True)
+                self.console.append(f"CodeEditor language -> {lang_name}", "info")
+
+        with Card("##ed_card", self._t("代码编辑器 (CodeEditor)", "CodeEditor", "コードエディター"), header_extra=_lang_header, auto_height=False):
+            self.editor.render()
+
+    def _render_media_tab(self) -> None:
+        with Card("##media_ctrl", self._t("ImagePreview 与跨线程 Signal.emit_queued()", "ImagePreview & Thread-Safe Signal.emit_queued()", "ImagePreview と非同期シグナル")):
+            self.image_picker.render()
+            imgui.spacing()
+            for pat, lbl in (("gradient", "RGBA Gradient"), ("plasma", "Plasma"), ("pixel", "Pixel Art (Nearest)")):
+                if imgui.button(f"{lbl}##pat_{pat}"):
+                    self._apply_preview_pattern(pat)
+                imgui.same_line()
+            with accent_button(self.theme):
+                if imgui.button(self._t("启动后台任务 (emit_queued)", "Run Background Worker", "バックグラウンド実行")):
+                    self._start_demo_worker()
+
+        imgui.spacing()
+        with Card("##media_prev", self._t("自适应图像画布 (GLTexture)", "Aspect-Preserving Canvas (GLTexture)", "画像プレビュー"), auto_height=False):
+            self.preview.render()
+
+
+def run_demo(*, theme: str = "dark", lang: str = "zh") -> None:
+    """Launch the interactive imgui-kit showcase application."""
+    ImGuiKitDemoApp(initial_theme=theme, initial_lang=lang).run()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Interactive showcase for imgui-kit.")
+    parser.add_argument("--theme", default="dark", help="Initial theme name (e.g. dark, light, nord, dracula)")
+    parser.add_argument("--lang", default="zh", choices=_LANG_CODES, help="Initial UI language (zh, en, ja)")
+    args = parser.parse_args()
+    run_demo(theme=args.theme, lang=args.lang)
+
+
+if __name__ == "__main__":
+    main()
