@@ -3,6 +3,7 @@
 A lightweight desktop application shell and reusable widget toolkit built on top of **Dear ImGui (`imgui-bundle` 1.93+)** for modern Python desktop apps on Windows — with **zero Pillow or PyOpenGL dependencies**.
 
 > **Documentation Homepage:** https://ruoyu0088.github.io/imgui-kit/
+> **AI / LLM Single-File Reference:** [`llms.txt`](llms.txt) (or [online](https://ruoyu0088.github.io/imgui-kit/ai-reference/))
 
 `imgui-kit` eliminates the repetitive boilerplate needed to ship polished Dear ImGui desktop applications: a Chrome / VS Code-style borderless Windows 11 window frame with native Aero Snap, a 12-theme trilingual palette system with app-pinned `ThemeConfig` overrides, CJK/monospace font discovery with zero-restart live reloading, a lightweight thread-safe `Signal` / Slot system, composable reusable widget classes (`TabControl`, `Toolbar`, `IconButton`, `DataTable`, `SplitPane`, `LogConsole`), persistent settings, non-blocking native file dialogs, OpenGL textures, and headless visual screenshot testing.
 

@@ -1,0 +1,422 @@
+# imgui-kit v0.5.0 — Complete AI / LLM Coding Reference
+
+> Single-file, self-contained API reference for coding agents. Read this file to build complete Windows desktop apps with `imgui-kit` (`imgui-bundle >= 1.93`, Python `>= 3.10`, zero Pillow/PyOpenGL deps) without reading library source code.
+
+---
+
+## 1. Critical Invariants & Rules (Read First)
+
+1. **Subclass `DesktopApp`** — it creates the borderless Win11 window (`NativeFramelessWindow` with native Aero Snap, `Win+Up/Down/Left/Right`, `Win+Z`, rounded corners, 8-way resize), integrated topbar, theme picker, font modal, `ToastManager`, and fullscreen root ImGui window.
+   - **DO NOT** call `imgui.begin(...)` for a root window inside `render_body()`.
+   - **DO NOT** hardcode colors (`ImVec4(...)`) — always use `self.theme.<color>` or semantic button helpers.
+2. **Implicit Frame Context** — every frame before `render_body()`, `DesktopApp` automatically calls `set_ui_context(theme=self.theme, lang=self.get_ui_language(), fonts=self.fonts, dialogs=self.dialogs)` and `drain_ui_signals()`. All widgets automatically read theme, language (`"zh"|"en"|"ja"`), monospace font, and native dialogs without manual plumbing.
+3. **Polymorphic Types**:
+   - `Renderable = Widget | Callable[[], None]` (any object with `.render()` OR a plain function).
+   - `TextOrFn = str | Callable[[], str]` (supports dynamic i18n or dirty markers like `lambda: "a.toml *"`).
+   - `BoolOrFn = bool | Callable[[], bool]` (supports live disabled/active predicates).
+4. **Thread Safety**:
+   - Never call `imgui.*` from background threads.
+   - Safe from any thread: `Signal.emit_queued(*args, **kwargs)`, `LogConsole.append(text, level)`, `ProgressModal.start/update/finish()`, `app.toast(msg, tone)`.
+5. **Dear ImGui 1.93 Gotchas**:
+   - Always use `with self.fonts.use_mono():` / `with self.fonts.use_ui(size):` (never 1-arg `imgui.push_font`).
+   - On `ImDrawList`, `thickness` comes **before** `flags`: `dl.add_rect(p0, p1, col, rounding, thickness)`, `dl.add_polyline(pts, col, thickness, flags)`, `dl.path_stroke(col, thickness, flags)`.
+6. **Window Title Separation**:
+   - `window_title` in `super().__init__(...)` sets the OS Win32 HWND title (stable for external window matching).
+   - Override `get_topbar_title() -> str` to display dynamic text in the visible titlebar.
+7. **Zero Pillow / Zero PyOpenGL**:
+   - Pass `.png` to `icon_path` (decoded in-memory via `stb_image` to Win32 `HICON` + OpenGL texture).
+   - Use `GLTexture` or `ImagePreview` for textures.
+
+---
+
+## 2. Top-Level Imports
+
+```python
+from imgui_kit import (
+    __version__,
+    # Shell & infra
+    DesktopApp, AppSettings, default_settings_path,
+    FontManager, FontEntry, NativeFileDialogManager, GLTexture,
+    run_screenshot_test, save_rgba_png,
+    # Signals
+    Signal, drain_ui_signals, clear_ui_signal_queue,
+    # Themes & style helpers
+    ThemePalette, ThemeConfig, get_theme, list_themes, register_theme,
+    palette_from_dict, theme_display_name, normalize_lang,
+    u32, with_alpha, hex_to_vec4, blend_vec4,
+    accent_button, success_button, danger_button, purple_button, teal_button,
+    colored_button, active_tab_text,
+    # P0 Widgets
+    TabItem, TabControl,
+    BUILTIN_ICONS, IconButton, ToolbarButton, ToolbarCombo, Toolbar,
+    Column, DataTable, SplitPane, LogConsole,
+    # P1 & P2 Widgets
+    PathPicker, Card, CollapsibleCard,
+    ModalDialog, MessageDialog, ProgressModal, ShortcutDialog,
+    StatusBadge, StatusBar, ImagePreview, CodeEditor,
+    ToastManager, FormGrid, SearchInput, ColorPickerButton,
+    CommandItem, CommandPalette, TreeNode, TreeView, Sparkline, MetricCard,
+    # Low-level helpers
+    render_content, resolve_text, resolve_bool,
+    current_theme, current_lang, current_fonts, current_dialogs,
+    int_stepper, tooltip, trim_label, center_next_modal, copy_text, open_in_explorer,
+)
+```
+
+---
+
+## 3. `DesktopApp` Shell API
+
+```python
+class DesktopApp:
+    def __init__(
+        self,
+        *,
+        app_id: str,                                  # Win32 AppUserModelID (taskbar grouping)
+        title: str,                                   # Default visible topbar title
+        window_title: str | None = None,              # OS HWND title (defaults to title)
+        size: tuple[int, int] = (1060, 720),
+        min_size: tuple[int, int] = (680, 480),
+        icon_path: str = "",                          # Preferred: .png path
+        ico_path: str = "",                           # Optional .ico path
+        default_theme: str = "dark",                  # One of 12 theme names
+        theme_config: ThemeConfig | dict | None = None,  # App-pinned style overrides
+        settings_path: str | None = None,
+        settings_defaults: dict[str, Any] | None = None,
+        restore_geometry: bool = True,
+        fps_idle: float = 8.0,
+        fps_max: float = 60.0,
+        ini_filename: str = "",
+        show_theme_button: bool = True,
+        show_font_button: bool = True,
+    )
+```
+
+**Built-in attributes on `self`**:
+- `self.theme: ThemePalette` — active theme palette
+- `self.fonts: FontManager` — `.use_mono(size=None)`, `.use_ui(size=None)`, `.push_mono()`, `.pop_mono()`, `.open_modal()`, `.request_update(ui_path, ui_size, mono_path, mono_size)`
+- `self.dialogs: NativeFileDialogManager` — `.open_file(title, initial_path="", filters=None, callback=None)`, `.save_file(...)`, `.select_folder(title, initial_path="", callback=None)`, `.is_active() -> bool`
+- `self.settings: AppSettings` — `.get(key, default)`, `.set(key, val)`, `.save()`
+- `self.toasts: ToastManager` — use `self.toast(msg, tone="info", duration=3.0, title="")`
+
+**Public methods**:
+- `self.request_theme(theme_name: str)` — safe deferred theme switch
+- `self.set_theme_config(config: ThemeConfig | dict | None)` — safe deferred `ThemeConfig` update
+- `self.open_theme_popup()` — open topbar theme picker
+- `self.toast(message: str, tone: "info"|"ok"|"warn"|"err" = "info", *, duration: float = 3.0, title: str = "") -> int`
+- `self.save_settings()` / `self.request_exit()`
+- `self.run(*, hidden=False, smoke_frames=0, force_theme=None, on_frame=None)`
+
+**Overridable subclass hooks**:
+- `get_topbar_title() -> str` — dynamic visible titlebar text
+- `get_ui_language() -> str` — return `"zh"`, `"en"`, or `"ja"` (default `"zh"`)
+- `measure_topbar_left() -> float` / `render_topbar_left() -> None` — left slot after title (for `TabControl` pills)
+- `measure_topbar_extra() -> float` / `render_topbar_extra() -> None` — right slot before Theme/Font/Window buttons (for `Toolbar`)
+- `render_body() -> None` — main content below topbar
+- `render_modals() -> None` — modals (`MessageDialog`, `ModalDialog`, `ProgressModal`, `ShortcutDialog`, `CommandPalette`)
+- `is_busy() -> bool` — return `True` while animating/working to boost from `fps_idle` to `fps_max`
+- `on_post_init()`, `on_pre_new_frame()`, `on_theme_changed(theme)`, `on_fonts_reloaded()`, `on_settings_save()`, `on_before_exit()`
+
+---
+
+## 4. Themes & Styling
+
+**12 Built-in Theme Names**:
+- Dark (8): `"dark"`, `"nord"`, `"dracula"`, `"purple_night"`, `"graphite"`, `"ocean"`, `"warm_sand"`, `"amber_dark"`
+- Light (4): `"light"`, `"catppuccin_latte"`, `"lavender_light"`, `"amber_light"`
+
+**`ThemePalette` key color fields (`ImVec4`)**:
+`window_bg`, `card_bg`, `surface_alt`, `input_bg`, `border`, `text`, `text_muted`, `text_on_accent`, `accent`, `accent_hover`, `accent_active`, `cyan`, `green`, `red`, `amber`, `purple`, `teal`, `gold`, `stats_bg`, `log_text`, `log_ok`, `log_err`, `log_cmd`, `log_dim`, `editor_line_fill`, `editor_line_edge`, `is_dark: bool`, `name: str`.
+- Convert to `ImU32`: `u32(theme.accent)` or `u32(with_alpha(theme.accent, 0.2))`.
+- Semantic button context managers: `with accent_button(self.theme):`, `success_button`, `danger_button`, `purple_button`, `teal_button`, `colored_button(bg, hover, active, text)`.
+- `ThemeConfig(window_padding=(x,y), frame_padding=(x,y), item_spacing=(x,y), item_inner_spacing=(x,y), cell_padding=(x,y), window_rounding=f, child_rounding=f, frame_rounding=f, grab_rounding=f, tab_rounding=f, popup_rounding=f, scrollbar_size=f, window_border_size=f, child_border_size=f, frame_border_size=f, style_overrides=dict, color_overrides=dict, post_apply=fn)`.
+
+---
+
+## 5. Signals (`Signal`)
+
+```python
+sig: Signal[[int, str]] = Signal()
+sig.connect(slot)             # Also works as @sig.connect decorator
+sig.disconnect(slot)
+sig.clear()
+sig.emit(1, "ok")             # Sync on UI thread
+sig.emit_queued(1, "ok")      # Thread-safe from background threads -> drained in pre_new_frame()
+```
+
+Every widget's `on_<event>=` constructor argument is shortcut sugar that calls `self.<signal>.connect(fn)`.
+
+---
+
+## 6. Widget Classes Reference
+
+### 6.1 `TabControl` & `TabItem`
+```python
+TabItem(key: str, label: TextOrFn, content: Renderable | None = None,
+        badge: TextOrFn = "", tooltip: TextOrFn = "", closable: bool = False, disabled: BoolOrFn = False)
+
+tabs = TabControl(id: str, tabs: list[TabItem] | None = None, *,
+                  active_key: str = "", on_change=None, on_close=None)
+# Signals: tabs.changed(key: str), tabs.closed(key: str)
+# Methods: tabs.select(key), tabs.add_tab(item, select=False), tabs.remove_tab(key), tabs.active_key
+# Decoupled mode (e.g. titlebar pills):
+tabs.measure_tabs(style="pills", gap=4.0) -> float
+tabs.render_tabs(style="pills"|"tabs"|"underline", gap=4.0)
+tabs.render_content(bordered=False, height=0.0)
+# Combined mode (tabs above content):
+tabs.render(tab_style="tabs"|"pills"|"underline", height=0.0, bordered=True, use_child=True)
+# Note: pass use_child=False when already inside a Card or begin_child().
+```
+
+### 6.2 `Toolbar`, `IconButton`, `ToolbarButton`, `ToolbarCombo`
+```python
+# Built-in vector icons (BUILTIN_ICONS):
+# "folder", "clock", "layers", "refresh", "sidebar", "console", "settings",
+# "play", "stop", "plus", "trash", "copy", "search", "download"
+# Or pass custom draw_fn(dl: ImDrawList, cx: float, cy: float, col_u32: int) -> None
+
+IconButton(id, icon: str | IconDrawFn, on_click=None, *,
+           tooltip="", variant="default"|"accent"|"danger",
+           active: BoolOrFn = False, disabled: BoolOrFn = False,
+           popup_renderer: Callable[[], None] | None = None, width: float = 0.0)
+# Signal: .clicked()
+
+ToolbarButton(id, label: TextOrFn, on_click=None, *,
+              variant="default"|"accent"|"danger", tooltip="", disabled=False, width=0.0)
+# Signal: .clicked()
+
+ToolbarCombo(id, items: Callable[[], list[str]], selected_index: Callable[[], int],
+             on_change=None, *, width=165.0, tooltip="", disabled=False)
+# Signal: .changed(index: int, text: str)
+
+tb = Toolbar(items: list[IconButton | ToolbarButton | ToolbarCombo | StatusBadge | "|"], *, gap=6.0)
+tb.measure_width() -> float   # Plug into DesktopApp.measure_topbar_extra()
+tb.render()                   # Plug into DesktopApp.render_topbar_extra()
+```
+
+### 6.3 `DataTable` & `Column`
+```python
+Column(key: str, title: TextOrFn, getter: Callable[[T], Any],
+       width: float = 0.0, stretch: bool = False, sortable: bool = True,
+       align: "left"|"right"|"center" = "left",
+       sort_key: Callable[[T], Any] | None = None,
+       cell_renderer: Callable[[T, int], None] | None = None)
+
+tbl = DataTable[T](id: str, columns: list[Column[T]], *,
+                   row_key: Callable[[T], str] | None = None,
+                   multi_select: bool = False, searchable: bool = False,
+                   search_hint: TextOrFn = "", empty_text: TextOrFn = "",
+                   on_select=None, on_double_click=None,
+                   context_menu: Callable[[T, list[T]], None] | None = None)
+# Signals: tbl.selection_changed(rows: list[T]), tbl.row_activated(row: T)
+# Methods: tbl.render(rows: Sequence[T], height=0.0), tbl.selected_keys, tbl.clear_selection(), tbl.set_search(q)
+```
+
+### 6.4 `SplitPane`
+```python
+sp = SplitPane(id: str, first: Renderable, second: Renderable, *,
+               orientation: "horizontal"|"vertical" = "horizontal",
+               size: float = 280.0, fixed_pane: "first"|"second" = "first",
+               min_size=140.0, max_size=640.0, min_other=200.0,
+               collapsed: bool = False, splitter_thickness=6.0, bordered=False,
+               on_resize=None, on_collapsed_changed=None)
+# Signals: sp.resized(size: float), sp.collapsed_changed(collapsed: bool)
+# Props/Methods: sp.pane_size, sp.collapsed, sp.toggle_collapsed(), sp.render(width=0.0, height=0.0)
+```
+
+### 6.5 `LogConsole`
+```python
+con = LogConsole(id="##log_console", *, max_lines=20000, auto_scroll=True,
+                 show_toolbar=True, show_filter=False, title: TextOrFn = "", on_clear=None)
+# Signal: con.cleared()
+# Thread-safe: con.append(text: str, level: "info"|"cmd"|"ok"|"warn"|"err"|"muted" = "info")
+# Methods: con.clear(), con.get_text() -> str, len(con), con.render(height=0.0, bordered=True)
+```
+
+### 6.6 `PathPicker`
+```python
+p = PathPicker(id: str, *, value="", mode: "file"|"folder"|"save" = "file",
+               label: TextOrFn = "", hint: TextOrFn = "", dialog_title: TextOrFn = "",
+               filters: list[str] | None = None, show_open_btn: bool = False,
+               disabled: BoolOrFn = False, on_change=None)
+# Signal: p.changed(path: str)
+# Props/Methods: p.value, p.render(width=0.0) -> bool
+```
+
+### 6.7 `Card` & `CollapsibleCard`
+```python
+# Context manager OR declarative:
+with Card(id, title="", *, header_extra: Renderable | None = None,
+          auto_height=True, height=0.0, width=0.0, scrollable=False, padding=None, muted_title=False):
+    ...
+Card(id, title, content=fn).render()
+
+acc = CollapsibleCard(id, title, content=None, *, expanded=True, on_toggle=None)
+# Signal: acc.toggled(expanded: bool)
+with acc as opened:
+    if opened:
+        ...
+```
+
+### 6.8 `ModalDialog`, `MessageDialog`, `ProgressModal`, `ShortcutDialog`
+Render all modals inside `DesktopApp.render_modals()`.
+```python
+m = ModalDialog(id, title, content=None, *, size=(460.0, 0.0),
+                confirm_label="", cancel_label="", show_cancel=True, danger=False,
+                on_confirm=None, on_cancel=None)
+# Signals: m.confirmed(), m.cancelled() | Methods: m.open(), m.close(), m.render()
+
+msg = MessageDialog(id="##msg_dialog")
+msg.info(title, message, on_ok=None)
+msg.error(title, message, on_ok=None)
+msg.confirm(title, message, *, danger=False, confirm_label="", on_confirm=None, on_cancel=None)
+msg.render()
+
+busy = ProgressModal(id="##progress_modal", *, width=420.0)
+# Thread-safe: busy.start(title, status="", progress=0.0), busy.update(0..1 or 0..100, status=None), busy.finish()
+# Prop: busy.active -> bool (include in DesktopApp.is_busy()) | busy.render()
+
+sc = ShortcutDialog(id="##shortcuts_modal", title="Keyboard Shortcuts",
+                    groups=[("Group", [("Space", "Play / Pause")])],
+                    size=(540.0, 440.0), key_col_width=190.0)
+sc.open(); sc.render()
+```
+
+### 6.9 `StatusBadge` & `StatusBar`
+```python
+# tone: "muted" | "info" | "ok" | "warn" | "err" (or Callable returning tone)
+badge = StatusBadge(text: TextOrFn, tone="muted", *, show_dot=True, tooltip="")
+# Implements measure_width() & render() — plugs directly into Toolbar!
+
+sb = StatusBar(id="##status_bar", *, text: TextOrFn = "", tone="muted",
+               right_items: list[TextOrFn | Renderable] | None = None,
+               progress: Callable[[], float | None] | None = None)
+# Methods: sb.measure_height() -> float, sb.set_status(text, tone="muted"), sb.render(height=0.0)
+```
+
+### 6.10 `ImagePreview`
+```python
+prev = ImagePreview(id="##img_preview", *, nearest=False, placeholder: TextOrFn = "",
+                    padding=8.0, bordered=True)
+# Methods: prev.set_file(path)->bool, prev.set_rgba(bytes, w, h), prev.set_array(np_rgba)->bool,
+#          prev.set_pil(img), prev.clear(), prev.destroy() (call in on_before_exit),
+#          prev.has_image, prev.image_size -> (w, h), prev.render(width=0.0, height=0.0)
+```
+
+### 6.11 `CodeEditor`
+```python
+ed = CodeEditor(id="##code_editor", *, text="", language="Python", tab_size=4,
+                insert_spaces=True, read_only=False, show_line_numbers=True,
+                show_whitespaces=False, show_toolbar=False, highlight_current_line=True,
+                on_change=None, on_save=None)
+# Languages: "Python","JSON","C++","C","C#","SQL","GLSL","HLSL","Lua","Markdown","TOML"
+# Signals: ed.changed(text: str), ed.saved(text: str) (fires on Ctrl+S or Save button)
+# Methods/Props: ed.text, ed.set_text(val, mark_clean=True), ed.is_dirty, ed.mark_clean(),
+#                ed.read_only, ed.set_language(name), ed.load_file(path), ed.save_file(path=None),
+#                ed.open_find_replace(), ed.undo(), ed.redo(), ed.cursor_position -> (line, col),
+#                ed.raw_editor, ed.render(width=-1.0, height=0.0)
+```
+
+### 6.12 `FormGrid`, `SearchInput`, `ColorPickerButton`
+```python
+with FormGrid(id, *, label_width=120.0, borders=False) as form:
+    form.section("General")
+    form.kv("Path", "/a/b", copyable=True)           # returns True when clicked
+    form.row("Host", lambda: imgui.input_text("##h", val))
+
+si = SearchInput(id="##search_input", *, hint="", value="", ctrl_f_focus=False, on_change=None, on_submit=None)
+# Signals: si.changed(q), si.submitted(q) | Props/Methods: si.value, si.clear(), si.render(width=-1.0)
+
+cp = ColorPickerButton(id, color="#3B82F6", *, label="", show_hex=True, alpha=False, disabled=False, on_change=None)
+# Signal: cp.changed(rgba) | Props/Methods: cp.rgba, cp.hex, cp.render()
+```
+
+### 6.13 `CommandPalette` (`Ctrl+K`)
+```python
+CommandItem(id: str, title: TextOrFn, action: Callable[[], None],
+            category: TextOrFn = "", shortcut: str = "", keywords: str = "")
+pal = CommandPalette(id="##command_palette", commands=(), *,
+                     ctrl_k_shortcut=True, width=540.0, max_height=340.0, on_execute=None)
+# Signal: pal.executed(CommandItem) | Methods: pal.add_command(c), pal.set_commands(list), pal.open(), pal.render()
+```
+
+### 6.14 `TreeView` & `TreeNode`
+```python
+TreeNode(key: str, label: TextOrFn, children: list[TreeNode] = [], data=None, badge="", expanded=False)
+tv = TreeView(id="##tree_view", *, searchable=False, on_select=None, on_activate=None, context_menu=None)
+# Signals: tv.selected(TreeNode), tv.activated(TreeNode)
+# Methods: tv.select(key), tv.selected_key, tv.render(roots: Sequence[TreeNode], height=0.0, bordered=True)
+```
+
+### 6.15 `MetricCard` & `Sparkline`
+```python
+sp = Sparkline(id="##sparkline", *, tone="accent"|"ok"|"warn"|"err"|"muted",
+               fill_area=True, min_value=None, max_value=None, unit="")
+sp.render(values: Sequence[float], width=-1.0, height=44.0)
+
+mc = MetricCard(id, title: TextOrFn, *, tone="accent", unit="", sparkline_height=42.0)
+mc.render(value: TextOrFn, *, delta="", delta_tone=None, history: Sequence[float] | None = None, width=0.0)
+```
+
+### 6.16 Low-Level Helpers & Headless Testing
+- `changed, val = int_stepper(id, value, min_val, max_val, step=1, fast_step=10, width=110.0)`
+- `tooltip(text)`, `trim_label(text, max_w)`, `center_next_modal(size)`, `copy_text(text)`, `open_in_explorer(path)`
+- `run_screenshot_test(app_factory, output_path, *, theme=None, frames=4, on_frame=None) -> str`
+
+---
+
+## 7. Complete Minimal App Skeleton
+
+```python
+from imgui_bundle import imgui
+from imgui_kit import (
+    Card, CodeEditor, Column, CommandItem, CommandPalette, DataTable, DesktopApp,
+    FormGrid, IconButton, LogConsole, MetricCard, PathPicker, ProgressModal,
+    SplitPane, StatusBadge, StatusBar, TabControl, TabItem, Toolbar,
+)
+
+
+class App(DesktopApp):
+    def __init__(self) -> None:
+        super().__init__(app_id="Demo.App", title="My Tool", size=(1160, 740))
+        self.console = LogConsole("##log", title="Log", show_filter=True)
+        self.busy = ProgressModal("##busy")
+        self.palette = CommandPalette("##pal", [CommandItem("hi", "Say Hi", lambda: self.toast("Hi!", "ok"))])
+        self.editor = CodeEditor("##ed", text="print('hello')\n", language="Python", show_toolbar=True)
+        self.picker = PathPicker("##p", mode="file", label="File:", show_open_btn=True)
+        self.table = DataTable[dict]("##t", [Column("k", "Key", lambda r: r["k"], stretch=True)], searchable=True)
+        self.tabs = TabControl("##tabs", [
+            TabItem("main", "Main", self._draw_main),
+            TabItem("code", "Editor", self.editor),
+        ])
+        self.split = SplitPane("##v", self.tabs.render_content, self.console, orientation="vertical", size=170, fixed_pane="second")
+        self.tb = Toolbar([
+            StatusBadge("Ready", tone="ok"),
+            IconButton("##con", "console", self.split.toggle_collapsed, active=lambda: not self.split.collapsed),
+        ])
+        self.sb = StatusBar("##sb", text="Ready", right_items=["v1.0"])
+
+    def is_busy(self) -> bool: return self.busy.active
+    def measure_topbar_left(self) -> float: return self.tabs.measure_tabs("pills")
+    def render_topbar_left(self) -> None: self.tabs.render_tabs("pills")
+    def measure_topbar_extra(self) -> float: return self.tb.measure_width()
+    def render_topbar_extra(self) -> None: self.tb.render()
+
+    def _draw_main(self) -> None:
+        with Card("##c", "Inputs"):
+            self.picker.render()
+        self.table.render([{"k": "alpha"}, {"k": "beta"}])
+
+    def render_body(self) -> None:
+        h = self.sb.measure_height()
+        self.split.render(0.0, max(120.0, imgui.get_content_region_avail().y - h - imgui.get_style().item_spacing.y))
+        self.sb.render(height=h)
+
+    def render_modals(self) -> None:
+        self.busy.render()
+        self.palette.render()
+
+
+if __name__ == "__main__":
+    App().run()
+```
