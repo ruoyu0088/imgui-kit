@@ -8,6 +8,7 @@ Run directly with:
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import math
 import threading
 import time
@@ -24,6 +25,7 @@ from . import (
     Column,
     CommandItem,
     CommandPalette,
+    DataGrid,
     DataTable,
     DesktopApp,
     FormGrid,
@@ -365,6 +367,17 @@ class ImGuiKitDemoApp(DesktopApp):
         self.demo_accordion = CollapsibleCard("##demo_acc", lambda: self._t("可折叠高级选项 (CollapsibleCard)", "Collapsible Advanced Options", "折りたたみカード"), expanded=True)
         self._form_host = "192.168.31.142"
         self._form_port = 8080
+
+        # ---- TreeView + MetricCards / Sparklines ----
+        self._table_modes = ["DataTable", "DataGrid (dict)", "DataGrid (dataclass)", "DataGrid (pandas)", "DataGrid (polars)", "DataGrid (numpy)"]
+        self._table_mode_idx = 0
+        self.data_grid = DataGrid(
+            "##demo_data_grid",
+            data=[dict(r) for r in self._rows[:20]],
+            searchable=True,
+            editable=True,
+            on_cell_edited=lambda row, col, val: self.console.append(f"DataGrid edited [{col}] -> {val!r}", "ok"),
+        )
 
         # ---- TreeView + MetricCards / Sparklines ----
         self.tree = TreeView(
@@ -870,18 +883,65 @@ class ImGuiKitDemoApp(DesktopApp):
                 if imgui.button(f"{lbl}##th_{pal.name}", ImVec2(190, 0)):
                     self.request_theme(pal.name)
 
+    def _switch_table_mode(self, idx: int) -> None:
+        self._table_mode_idx = idx
+        mode = self._table_modes[idx]
+        if idx == 0:
+            return
+        sample = self._rows[:24]
+        try:
+            if idx == 1:
+                self.data_grid.set_data([dict(r) for r in sample])
+            elif idx == 2:
+                @dataclass
+                class _PkgRow:
+                    name: str
+                    version: str
+                    kind: str
+                    size_kb: int
+                    status: str
+
+                self.data_grid.set_data([_PkgRow(r["name"], r["version"], r["kind"], int(r["size_kb"]), r["status"]) for r in sample])
+            elif idx == 3:
+                import pandas as pd  # Lazy import on demand
+
+                self.data_grid.set_data(pd.DataFrame(sample))
+            elif idx == 4:
+                import polars as pl  # Lazy import on demand
+
+                self.data_grid.set_data(pl.DataFrame(sample))
+            elif idx == 5:
+                import numpy as np  # Lazy import on demand
+
+                dt = np.dtype([("name", "U24"), ("version", "U16"), ("kind", "U12"), ("size_kb", "i4"), ("status", "U12")])
+                arr = np.array([(r["name"], r["version"], r["kind"], int(r["size_kb"]), r["status"]) for r in sample], dtype=dt)
+                self.data_grid.set_data(arr)
+            self.console.append(f"Switched to {mode} (backend={self.data_grid.data_kind}, rows={self.data_grid.row_count})", "info")
+        except Exception as exc:
+            self.toast(f"Failed to load {mode}: {exc}", "err")
+
     def _render_table_tab(self) -> None:
-        def _edit_toggle() -> None:
+        def _header_controls() -> None:
             imgui.same_line(0, 14.0)
+            imgui.set_next_item_width(175.0)
+            ch_m, new_m = imgui.combo("##tbl_mode", self._table_mode_idx, self._table_modes)
+            if ch_m and 0 <= new_m < len(self._table_modes):
+                self._switch_table_mode(new_m)
+            imgui.same_line(0, 12.0)
+            is_ed = self.table.editable if self._table_mode_idx == 0 else self.data_grid.editable
             ch, val = imgui.checkbox(
                 self._t("开启单元格编辑 (双击修改)", "Enable Cell Editing (double-click)", "セル編集を有効化 (ダブルクリック)"),
-                self.table.editable,
+                is_ed,
             )
             if ch:
                 self.table.set_editable(val)
+                self.data_grid.set_editable(val)
 
-        with Card("##tbl_card", self._t("虚拟化数据表格 (排序/搜索/多选/编辑)", "Virtualized DataTable", "仮想化データテーブル"), header_extra=_edit_toggle, auto_height=False):
-            self.table.render(self._rows)
+        with Card("##tbl_card", self._t("虚拟化数据表格 (DataTable / DataGrid)", "DataTable & DataGrid", "データテーブル / DataGrid"), header_extra=_header_controls, auto_height=False):
+            if self._table_mode_idx == 0:
+                self.table.render(self._rows)
+            else:
+                self.data_grid.render()
 
     def _render_status_cell(self, row: dict[str, Any], _idx: int) -> None:
         st = row["status"]

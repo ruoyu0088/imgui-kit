@@ -118,6 +118,38 @@ self.table.render(self.rows)
 
 ---
 
+## `DataGrid`
+
+Stateful multi-backend table widget that owns its data source and implements `Widget` (`grid.render()` requires no `rows` argument, so it can be placed directly inside `TabItem`, `SplitPane`, or `Card`).
+
+Supported data sources (optional libraries are detected by type metadata and imported **lazily** only when actually passed):
+
+- `list[dict]` / `Sequence[Mapping]`
+- `list[dataclass]` / `Sequence[object]`
+- `pandas.DataFrame` (optional `show_index=True`)
+- `polars.DataFrame` (inline edits rebuild the immutable DataFrame and update `grid.data` + emit `data_changed`)
+- `numpy.ndarray` structured arrays (and 2D arrays)
+
+- Signals: `selection_changed(rows)`, `row_activated(row)`, `cell_edited(row, col_key, value)`, `data_changed(data)`.
+
+```python
+from imgui_kit import DataGrid
+
+# Works with list[dict], list[Dataclass], pd.DataFrame, pl.DataFrame, or np.ndarray
+self.grid = DataGrid(
+    "##grid",
+    data=df,
+    searchable=True,
+    editable=True,
+    on_cell_edited=lambda row, col, val: self.toast(f"{col} = {val}", "ok"),
+)
+
+# Inside render_body():
+self.grid.render()
+```
+
+---
+
 ## `SplitPane`
 
 Draggable horizontal or vertical two-pane layout with min/max constraints and one-click collapse.

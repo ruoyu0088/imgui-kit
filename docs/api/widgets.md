@@ -17,6 +17,7 @@
 ## Data, Tree & Code
 
 ::: imgui_kit.widgets.table
+::: imgui_kit.widgets.data_grid
 ::: imgui_kit.widgets.tree
 ::: imgui_kit.widgets.code_editor
 ::: imgui_kit.widgets.console

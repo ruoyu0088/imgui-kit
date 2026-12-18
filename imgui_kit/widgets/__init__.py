@@ -18,6 +18,7 @@ from .card import Card, CollapsibleCard
 from .code_editor import CodeEditor
 from .command_palette import CommandItem, CommandPalette
 from .console import LogConsole, LogEntry, LogLevel
+from .data_grid import DataGrid
 from .form import ColorPickerButton, FormGrid, SearchInput
 from .helpers import (
     center_next_modal,
@@ -69,6 +70,7 @@ __all__ = [
     "Toolbar",
     "Column",
     "DataTable",
+    "DataGrid",
     "SplitPane",
     "LogEntry",
     "LogLevel",

@@ -217,6 +217,23 @@ tbl = DataTable[T](id: str, columns: list[Column[T]], *,
 #                tbl.selected_keys, tbl.clear_selection(), tbl.set_search(q)
 ```
 
+### 6.3b `DataGrid` (Stateful Multi-Backend Table, implements `Widget`)
+```python
+# Holds data internally; lazy-imports pandas/polars/numpy ONLY when passed that type.
+# Supports: list[dict], list[dataclass], list[object], pandas.DataFrame, polars.DataFrame, numpy structured/2D ndarray.
+grid = DataGrid(id: str, data: Any = None, *,
+                columns: Sequence[Column[Any] | str] | None = None,  # None = auto-infer columns
+                show_index: bool = False,    # For pandas.DataFrame
+                multi_select: bool = False, searchable: bool = False, editable: bool = False,
+                search_hint: TextOrFn = "", empty_text: TextOrFn = "",
+                on_select=None, on_double_click=None, on_cell_edited=None, on_data_changed=None,
+                context_menu=None)
+# Signals: grid.selection_changed(rows), grid.row_activated(row), grid.cell_edited(row, col, val), grid.data_changed(data)
+# Props/Methods: grid.data (get/set), grid.set_data(data, columns=None), grid.refresh(),
+#                grid.data_kind, grid.row_count, grid.column_names, grid.selected_indices, grid.selected_rows,
+#                grid.editable, grid.set_editable(bool), grid.render(height=0.0)
+```
+
 ### 6.4 `SplitPane`
 ```python
 sp = SplitPane(id: str, first: Renderable, second: Renderable, *,
