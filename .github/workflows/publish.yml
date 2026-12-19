@@ -32,6 +32,11 @@ jobs:
           m = re.search(r'^__version__\s*=\s*"([^"]+)"', init_text, re.M)
           assert m and m.group(1) == pkg_version, f"Version mismatch: pyproject={pkg_version}, __init__={m.group(1) if m else None}"
 
+          for doc_path in ("llms.txt", "docs/ai-reference.md"):
+              first_line = Path(doc_path).read_text(encoding="utf-8").splitlines()[0]
+              expected_header = f"# imgui-kit v{pkg_version} "
+              assert first_line.startswith(expected_header), f"Version mismatch in {doc_path}: {first_line!r} (expected prefix {expected_header!r})"
+
           ref_name = os.environ.get("GITHUB_REF_NAME", "")
           if os.environ.get("GITHUB_EVENT_NAME") == "release":
               expected_tag = f"v{pkg_version}"
