@@ -6,7 +6,7 @@ A lightweight desktop application shell and reusable widget toolkit built on top
 
 - **Chrome / VS Code-style Borderless Win11 Shell (`DesktopApp`)**: native rounded corners, drop shadows, Aero Snap (`Win+Up/Down/Left/Right`, drag-to-edge dock, `Win+Z`), 8-way resizing, integrated topbar slots, and GIL-free `immapp.run_async` idling.
 - **12 Trilingual Themes & `ThemeConfig`**: 8 dark + 4 light built-in themes with `en`/`zh`/`ja` names, safe deferred switching, custom theme registration, and app-pinned layout overrides.
-- **Composable Widget Classes**: `TabControl`, `Toolbar`, `IconButton`, `ToolbarCombo`, `DataTable`, `SplitPane`, `LogConsole`, `PathPicker`, `Card`/`CollapsibleCard`, `ModalDialog`/`MessageDialog`/`ProgressModal`/`ShortcutDialog`, `StatusBadge`/`StatusBar`, `ImagePreview`, `CodeEditor`, `ToastManager`, `FormGrid`, `SearchInput`, `ColorPickerButton`, `CommandPalette`, `TreeView`, and `MetricCard`/`Sparkline`.
+- **Composable Widget Classes**: `TabControl`, `Toolbar`, `IconButton`, `ToolbarCombo`, `DataTable`, `DataGrid`, `SplitPane`, `LogConsole`, `PathPicker`, `Card`/`CollapsibleCard`, `ModalDialog`/`MessageDialog`/`ProgressModal`/`ShortcutDialog`, `StatusBadge`/`StatusBar`, `ImagePreview`, `CodeEditor`, `ToastManager`, `FormGrid`, `DataForm`/`FieldSpec`, `SearchInput`, `ColorPickerButton`, `CommandPalette`, `TreeView`, and `MetricCard`/`Sparkline`.
 - **Typed `Signal` / Slot System**: constructor callback sugar + Qt-style multi-listener `connect()` + thread-safe `emit_queued()` drained automatically on the ImGui UI thread.
 - **Windows Font Discovery & Live Reload**: CJK + symbol fallback merge chain, independent UI/monospace fonts, numeric `int_stepper` size controls, and zero-restart reloading.
 - **Zero-Dependency Utilities**: `GLTexture` (`opengl32`), PNG/ICO taskbar icons, atomic JSON `AppSettings`, non-blocking `NativeFileDialogManager`, and headless PNG screenshot testing.
@@ -15,7 +15,13 @@ A lightweight desktop application shell and reusable widget toolkit built on top
 
 ## Installation
 
-Install directly from GitHub:
+Install from PyPI:
+
+```bash
+pip install imgui-kit
+```
+
+Or install the latest development version from GitHub:
 
 ```bash
 pip install git+https://github.com/ruoyu0088/imgui-kit.git

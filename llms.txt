@@ -1,4 +1,4 @@
-# imgui-kit v0.6.0 — Complete AI / LLM Coding Reference
+# imgui-kit v0.7.0 — Complete AI / LLM Coding Reference
 
 > Single-file, self-contained API reference for coding agents. Read this file to build complete Windows desktop apps with `imgui-kit` (`imgui-bundle >= 1.93`, Python `>= 3.10`, zero Pillow/PyOpenGL deps) without reading library source code.
 
@@ -49,12 +49,12 @@ from imgui_kit import (
     # P0 Widgets
     TabItem, TabControl,
     BUILTIN_ICONS, IconButton, ToolbarButton, ToolbarCombo, Toolbar,
-    Column, DataTable, SplitPane, LogConsole,
+    Column, DataTable, DataGrid, SplitPane, LogConsole,
     # P1 & P2 Widgets
     PathPicker, Card, CollapsibleCard,
     ModalDialog, MessageDialog, ProgressModal, ShortcutDialog,
     StatusBadge, StatusBar, ImagePreview, CodeEditor,
-    ToastManager, FormGrid, SearchInput, ColorPickerButton,
+    ToastManager, FormGrid, DataForm, FieldSpec, SearchInput, ColorPickerButton,
     CommandItem, CommandPalette, TreeNode, TreeView, Sparkline, MetricCard,
     # Low-level helpers
     render_content, resolve_text, resolve_bool,
