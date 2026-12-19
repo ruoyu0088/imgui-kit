@@ -1,0 +1,74 @@
+name: Publish to PyPI
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build sdist and wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify package version consistency
+        run: |
+          python - <<'PY'
+          import os, tomllib
+          from pathlib import Path
+          import re
+
+          pyproject = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+          pkg_version = pyproject["project"]["version"]
+          init_text = Path("imgui_kit/__init__.py").read_text(encoding="utf-8")
+          m = re.search(r'^__version__\s*=\s*"([^"]+)"', init_text, re.M)
+          assert m and m.group(1) == pkg_version, f"Version mismatch: pyproject={pkg_version}, __init__={m.group(1) if m else None}"
+
+          ref_name = os.environ.get("GITHUB_REF_NAME", "")
+          if os.environ.get("GITHUB_EVENT_NAME") == "release":
+              expected_tag = f"v{pkg_version}"
+              assert ref_name == expected_tag, f"Release tag {ref_name!r} does not match pyproject version {expected_tag!r}"
+          print(f"Version verified: {pkg_version}")
+          PY
+
+      - name: Install build tooling
+        run: python -m pip install --upgrade pip build twine
+
+      - name: Build distributions
+        run: python -m build
+
+      - name: Check distributions with twine
+        run: twine check dist/*
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/imgui-kit
+    permissions:
+      id-token: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1

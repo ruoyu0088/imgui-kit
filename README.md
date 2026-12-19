@@ -11,7 +11,13 @@ A lightweight desktop application shell and reusable widget toolkit built on top
 
 ## Installation
 
-Install directly from GitHub:
+Install from PyPI:
+
+```bash
+pip install imgui-kit
+```
+
+Or install the latest development version from GitHub:
 
 ```bash
 pip install git+https://github.com/ruoyu0088/imgui-kit.git

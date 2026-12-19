@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,13 +7,50 @@ name = "imgui-kit"
 version = "0.6.0"
 description = "Shared Dear ImGui (imgui-bundle 1.93+) Windows desktop shell, global theme registry, CJK font manager, and zero-dependency OpenGL texture toolkit."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "ruoyu0088" },
+]
 requires-python = ">=3.10"
+keywords = [
+    "imgui",
+    "dear-imgui",
+    "imgui-bundle",
+    "desktop",
+    "gui",
+    "windows",
+    "widgets",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Software Development :: User Interfaces",
+    "Typing :: Typed",
+]
 dependencies = [
     "imgui-bundle>=1.93",
 ]
+
+[project.urls]
+Homepage = "https://github.com/ruoyu0088/imgui-kit"
+Documentation = "https://ruoyu0088.github.io/imgui-kit/"
+Repository = "https://github.com/ruoyu0088/imgui-kit"
+Issues = "https://github.com/ruoyu0088/imgui-kit/issues"
 
 [project.scripts]
 imgui-kit-demo = "imgui_kit.demo:main"
 
 [tool.setuptools.packages.find]
 include = ["imgui_kit*"]
+
+[tool.setuptools.package-data]
+imgui_kit = ["py.typed"]
