@@ -58,6 +58,8 @@ imgui-kit-demo --theme nord --lang en
 - **12-Theme Trilingual Registry & App-Pinned `ThemeConfig`**
   - 12 built-in themes (8 dark, 4 light): `dark`, `light`, `nord`, `dracula`, `catppuccin_latte`, `purple_night`, `lavender_light`, `graphite`, `ocean`, `warm_sand`, `amber_dark`, `amber_light`, with localized names in English (`en`), Chinese (`zh`), and Japanese (`ja`).
   - Safe deferred theme switching in `pre_new_frame` (never corrupts mid-frame ImGui style stacks).
+- **Interactive Media & Ergonomic Widgets (`v0.8.0+`)**
+  - `SteppedSlider` (slider + direct numeric input + `[-]`/`[+]` + arrow-key nudging), `InteractiveImageCanvas` (cursor-anchored wheel zoom, drag pan, top-layer overlays, 88% viewport popout modal), `ImageCompareView` (side-by-side & split-swipe comparison), `AudioWaveformWidget` (32x zoomable waveform, region selection, playback, optional recording & WAV/MP3 export), `SvgViewer` (2K SVG preview with white/checkerboard BG toggle & SVG/PNG export), and `DataGrid` CSV export.
   - **`ThemeConfig`**: pin any subset of ImGui style metrics, colors, or a `post_apply` hook so your app keeps consistent layout rules regardless of which theme the user selects.
   - Custom theme registration via `register_theme()` and `palette_from_dict()`.
   - Semantic styling context managers: `accent_button`, `success_button`, `danger_button`, `purple_button`, `teal_button`, `colored_button`, and `active_tab_text`.

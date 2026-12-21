@@ -1,4 +1,4 @@
-# imgui-kit v0.7.1 — Complete AI / LLM Coding Reference
+# imgui-kit v0.8.0 — Complete AI / LLM Coding Reference
 
 > Single-file, self-contained API reference for coding agents. Read this file to build complete Windows desktop apps with `imgui-kit` (`imgui-bundle >= 1.93`, Python `>= 3.10`, zero Pillow/PyOpenGL deps) without reading library source code.
 
@@ -53,13 +53,15 @@ from imgui_kit import (
     # P1 & P2 Widgets
     PathPicker, Card, CollapsibleCard,
     ModalDialog, MessageDialog, ProgressModal, ShortcutDialog,
-    StatusBadge, StatusBar, ImagePreview, CodeEditor,
+    StatusBadge, StatusBar, ImagePreview, InteractiveImageCanvas, ImageCompareView,
+    AudioWaveformWidget, SteppedSlider, SvgViewer, repair_svg_xml, CodeEditor,
     ToastManager, FormGrid, DataForm, FieldSpec, SearchInput, ColorPickerButton,
     CommandItem, CommandPalette, TreeNode, TreeView, Sparkline, MetricCard,
     # Low-level helpers
     render_content, resolve_text, resolve_bool,
     current_theme, current_lang, current_fonts, current_dialogs,
-    int_stepper, tooltip, trim_label, center_next_modal, copy_text, open_in_explorer,
+    int_stepper, inline_label_row, rows_to_csv, save_rows_csv, load_image_rgb, grab_clipboard_rgb,
+    tooltip, trim_label, center_next_modal, copy_text, open_in_explorer,
 )
 ```
 
@@ -464,3 +466,21 @@ class App(DesktopApp):
 if __name__ == "__main__":
     App().run()
 ```
+
+---
+
+## 9. Interactive Media & Ergonomic Widgets
+
+- **`SteppedSlider(id, label="", *, value=0.5, min_val=0.0, max_val=1.0, step=0.05, is_int=False, fmt="", tooltip_text="", inline_label=True, on_change=None)`**
+  - Ergonomic slider + direct numeric input + `[-]`/`[+]` + arrow-key nudging (`Shift` 10x, `Ctrl` 0.1x). Property `.value`, method `.set_value(val, emit=False)`, signal `.changed(val)`.
+- **`InteractiveImageCanvas(id, *, title="", placeholder="", nearest=False, padding=8.0)`**
+  - Zoom/pan GPU canvas (`set_file`, `set_rgba`, `set_array`, `set_pil`, `reset_view`, `open_popout`, `destroy`).
+  - Methods: `render_toolbar(...)`, `render_canvas(width=0, height=240, allow_left_pan=True, on_overlay=...)`, `render_popout_modal(...)`, or one-call `render(...)`.
+- **`ImageCompareView(id, *, title="", placeholder="", height=340.0, show_save_btn=True)`**
+  - Before/after comparison (`set_images(after_arr, before_arr=None)`) with Result / Side-by-Side / Split-Swipe modes and PNG export.
+- **`AudioWaveformWidget(id, *, label="", sample_rate=16000, height=104.0, allow_record=False, allow_export=True, show_fine_tune=True)`**
+  - Zoomable 32x waveform with time ruler, drag selection (`active_slice()`, `selection_changed`), live playhead, Play/Stop, optional mic recording, and WAV/MP3 export (`sounddevice`/`ffmpeg` lazy).
+- **`SvgViewer(id, *, label="", height=340.0, render_size=2048, show_source_toggle=True)`**
+  - 2K SVG preview (`set_svg`, `set_file`, `save_svg`, `save_png`) with white/checkerboard BG toggle, `repair_svg_xml`, and collapsible source (`resvg_py` lazy).
+- **`DataGrid(..., show_csv_actions=True)`** + `.export_csv()` / `.save_csv(path)`.
+- **Helpers**: `inline_label_row`, `rows_to_csv`, `save_rows_csv`, `load_image_rgb`, `grab_clipboard_rgb`, `repair_svg_xml`.

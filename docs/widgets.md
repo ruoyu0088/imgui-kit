@@ -463,3 +463,95 @@ from imgui_kit import MetricCard
 self.fps_card = MetricCard("##fps", "Frame Rate", tone="ok", unit="FPS")
 self.fps_card.render("60.0", delta="+1.8%", history=[58.0, 59.5, 60.0, 59.8, 60.0], width=240.0)
 ```
+
+---
+
+## `SteppedSlider`
+
+Ergonomic keyboard-friendly numeric slider combining mouse drag, direct keyboard entry, `[-]` / `[+]` step buttons, arrow-key nudging (`Shift` for 10x, `Ctrl` for 0.1x float step), inline label layout, and hover tooltip.
+
+- Signals: `changed(value: int | float)`.
+
+```python
+from imgui_kit import SteppedSlider
+
+self.gain = SteppedSlider(
+    "##gain",
+    "Contrast Gain",
+    value=1.25,
+    min_val=0.40,
+    max_val=3.00,
+    step=0.05,
+    tooltip_text="Drag slider, type directly, click [-]/[+], or press arrow keys",
+    on_change=lambda v: self.apply_gain(v),
+)
+
+# In render_body():
+self.gain.render()
+```
+
+---
+
+## `InteractiveImageCanvas` & `ImageCompareView`
+
+- **`InteractiveImageCanvas`**: zoomable, pannable GPU image canvas backed by `GLTexture` with cursor-anchored wheel zoom, drag pan, top-layer `on_overlay(dl, ix, iy, dw, dh, hovered)` callback (guaranteed above the image), and a built-in 88% viewport popout modal.
+- **`ImageCompareView`**: before/after image viewer supporting **Result**, **Side-by-Side**, and **Split-Swipe** comparison modes plus one-click PNG export.
+
+```python
+from imgui_kit import ImageCompareView, InteractiveImageCanvas
+
+self.canvas = InteractiveImageCanvas("##img", title="Inspector")
+self.canvas.set_array(rgba_arr)
+self.canvas.render(height=320.0)
+
+self.compare = ImageCompareView("##cmp", height=340.0)
+self.compare.set_images(after_rgb, before_rgb)
+self.compare.render()
+```
+
+---
+
+## `AudioWaveformWidget`
+
+Interactive zoomable audio waveform widget with time ruler, symmetrical peak bars, up to 32x cursor-anchored wheel zoom, right/middle-drag pan, left-drag time-range selection (plus keyboard-stepped fine-tuning), live playhead cursor, Play/Stop toggle, optional microphone recording (`allow_record=True`), and WAV/MP3 export (`sounddevice` and `ffmpeg` are imported lazily).
+
+- Signals: `selection_changed(start_s: float | None, end_s: float | None)`.
+
+```python
+from imgui_kit import AudioWaveformWidget
+
+self.wave = AudioWaveformWidget(
+    "##wave",
+    label="Audio Track",
+    sample_rate=24000,
+    allow_record=True,
+    allow_export=True,
+)
+self.wave.set_audio(samples_float32, 24000)
+
+# In render_body():
+self.wave.render()
+```
+
+---
+
+## `SvgViewer`
+
+Interactive 2K SVG vector viewer backed by `InteractiveImageCanvas` and lazy `resvg_py`, featuring white/checkerboard transparency background toggle, best-effort truncated XML auto-repair (`repair_svg_xml`), one-click **Save SVG**, **Export 2048px HD PNG**, **Copy Source**, and a collapsible SVG source viewer.
+
+```python
+from imgui_kit import SvgViewer
+
+self.svg = SvgViewer("##svg", label="Vector Preview", height=320.0)
+self.svg.set_svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="#3B82F6"/></svg>')
+
+# In render_body():
+self.svg.render()
+```
+
+---
+
+## `DataGrid` CSV Export & Ergonomic Helpers
+
+- **`DataGrid(..., show_csv_actions=True)`**: adds inline **Copy CSV** / **Save CSV** (UTF-8-SIG Excel-compatible) buttons above the table, plus programmatic `grid.export_csv()` and `grid.save_csv(path)` methods.
+- **Helpers**: `inline_label_row(label, tooltip_text=...)`, `rows_to_csv(rows)`, `save_rows_csv(path, rows)`, `load_image_rgb(path)` (alpha-composites transparent PNGs onto white), and `grab_clipboard_rgb()`.

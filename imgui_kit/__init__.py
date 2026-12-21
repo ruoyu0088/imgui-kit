@@ -1,6 +1,6 @@
 """imgui-kit: Shared Dear ImGui (imgui-bundle 1.93+) Desktop Shell & Toolkit."""
 
-__version__ = "0.7.1"
+__version__ = "0.8.0"
 
 from .app import DesktopApp
 from .dialogs import NativeFileDialogManager
@@ -48,6 +48,7 @@ from .theme import (
     with_alpha,
 )
 from .widgets import (
+    AudioWaveformWidget,
     BUILTIN_ICONS,
     BadgeTone,
     BoolOrFn,
@@ -67,7 +68,9 @@ from .widgets import (
     FormGrid,
     IconButton,
     IconDrawFn,
+    ImageCompareView,
     ImagePreview,
+    InteractiveImageCanvas,
     LogConsole,
     LogEntry,
     LogLevel,
@@ -85,6 +88,8 @@ from .widgets import (
     SplitPane,
     StatusBadge,
     StatusBar,
+    SteppedSlider,
+    SvgViewer,
     TabControl,
     TabItem,
     TabStyle,
@@ -106,12 +111,18 @@ from .widgets import (
     current_lang,
     current_theme,
     draw_editor_line_highlight,
+    grab_clipboard_rgb,
+    inline_label_row,
     int_stepper,
+    load_image_rgb,
     open_in_explorer,
     render_content,
     render_theme_picker_popup,
+    repair_svg_xml,
     resolve_bool,
     resolve_text,
+    rows_to_csv,
+    save_rows_csv,
     set_ui_context,
     tooltip,
     trim_label,
@@ -238,6 +249,12 @@ __all__ = [
     "StatusBadge",
     "StatusBar",
     "ImagePreview",
+    "InteractiveImageCanvas",
+    "ImageCompareView",
+    "AudioWaveformWidget",
+    "SteppedSlider",
+    "SvgViewer",
+    "repair_svg_xml",
     "ToastTone",
     "ToastItem",
     "ToastManager",
@@ -250,6 +267,11 @@ __all__ = [
     "copy_text",
     "draw_editor_line_highlight",
     "int_stepper",
+    "inline_label_row",
+    "rows_to_csv",
+    "save_rows_csv",
+    "load_image_rgb",
+    "grab_clipboard_rgb",
     "open_in_explorer",
     "render_theme_picker_popup",
     "tooltip",

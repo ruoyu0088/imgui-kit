@@ -1,5 +1,6 @@
 """Reusable Dear ImGui widgets & high-level UI controls for imgui-kit."""
 
+from .audio_waveform import AudioWaveformWidget
 from .base import (
     BoolOrFn,
     Renderable,
@@ -25,18 +26,26 @@ from .helpers import (
     center_next_modal,
     copy_text,
     draw_editor_line_highlight,
+    grab_clipboard_rgb,
+    inline_label_row,
     int_stepper,
+    load_image_rgb,
     open_in_explorer,
     render_theme_picker_popup,
+    rows_to_csv,
+    save_rows_csv,
     tooltip,
     trim_label,
 )
+from .image_canvas import ImageCompareView, InteractiveImageCanvas
 from .image_preview import ImagePreview
 from .metrics import MetricCard, MetricTone, Sparkline
 from .modal import MessageDialog, ModalDialog, ProgressModal, ShortcutDialog
 from .path_picker import PathMode, PathPicker
 from .splitter import SplitPane
 from .status import BadgeTone, StatusBadge, StatusBar
+from .stepped_slider import SteppedSlider
+from .svg_viewer import SvgViewer, repair_svg_xml
 from .table import Column, DataTable
 from .tabs import TabControl, TabItem, TabStyle
 from .toast import ToastItem, ToastManager, ToastTone
@@ -97,6 +106,12 @@ __all__ = [
     "StatusBadge",
     "StatusBar",
     "ImagePreview",
+    "InteractiveImageCanvas",
+    "ImageCompareView",
+    "AudioWaveformWidget",
+    "SteppedSlider",
+    "SvgViewer",
+    "repair_svg_xml",
     "ToastTone",
     "ToastItem",
     "ToastManager",
@@ -112,6 +127,11 @@ __all__ = [
     "copy_text",
     "open_in_explorer",
     "int_stepper",
+    "inline_label_row",
+    "rows_to_csv",
+    "save_rows_csv",
+    "load_image_rgb",
+    "grab_clipboard_rgb",
     "render_theme_picker_popup",
     "draw_editor_line_highlight",
 ]

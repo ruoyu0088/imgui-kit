@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import os
 import subprocess
 import sys
-from typing import Callable
+from collections.abc import Mapping, Sequence
+from typing import Any, Callable
 
 from imgui_bundle import imgui
 
@@ -66,6 +69,118 @@ def open_in_explorer(path: str) -> None:
             subprocess.Popen(["xdg-open", path])
     except Exception:
         pass
+
+
+def inline_label_row(
+    label: str,
+    *,
+    tooltip_text: str = "",
+    label_frac: float = 0.28,
+    min_label_w: float = 96.0,
+    max_label_w: float = 160.0,
+) -> float:
+    """Render a compact single-row ``[Label | Widget]`` prefix and return remaining widget width.
+
+    Falls back to stacked layout only when the container is very narrow (< 260 px).
+    """
+    avail = max(120.0, imgui.get_content_region_avail().x)
+    if avail < 260.0:
+        imgui.text(label)
+        if tooltip_text or label:
+            tooltip(tooltip_text or label)
+        return avail
+
+    label_w = max(min_label_w, min(max_label_w, avail * label_frac))
+    start_x = imgui.get_cursor_pos_x()
+    imgui.align_text_to_frame_padding()
+    shown = trim_label(label, label_w - 8.0)
+    imgui.text(shown)
+    if imgui.is_item_hovered(imgui.HoveredFlags_.delay_short):
+        full_tip = f"{label}\n{tooltip_text}" if (tooltip_text and shown != label) else (tooltip_text or (label if shown != label else ""))
+        if full_tip:
+            imgui.begin_tooltip()
+            imgui.push_text_wrap_pos(360.0)
+            imgui.text_unformatted(full_tip)
+            imgui.pop_text_wrap_pos()
+            imgui.end_tooltip()
+    imgui.same_line()
+    imgui.set_cursor_pos_x(start_x + label_w)
+    return max(100.0, avail - label_w)
+
+
+def rows_to_csv(rows: Sequence[Mapping[str, Any]]) -> str:
+    """Serialize a sequence of dict-like rows into a CSV string."""
+    if not rows:
+        return ""
+    fieldnames: list[str] = []
+    for r in rows:
+        if isinstance(r, Mapping):
+            for k in r.keys():
+                ks = str(k)
+                if ks not in fieldnames:
+                    fieldnames.append(ks)
+    if not fieldnames:
+        return ""
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=fieldnames, extrasaction="ignore")
+    writer.writeheader()
+    for r in rows:
+        if isinstance(r, Mapping):
+            writer.writerow({str(k): v for k, v in r.items()})
+    return buf.getvalue()
+
+
+def save_rows_csv(path: str, rows: Sequence[Mapping[str, Any]]) -> None:
+    """Write a sequence of dict-like rows to ``path`` as UTF-8-SIG CSV (Excel CJK friendly)."""
+    if not path or not rows:
+        return
+    if not path.lower().endswith(".csv"):
+        path += ".csv"
+    text = rows_to_csv(rows)
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        f.write(text)
+
+
+def _pil_to_rgb_white_bg(im: Any) -> Any:
+    import numpy as np
+    from PIL import Image
+
+    if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+        rgba = im.convert("RGBA")
+        bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        return np.array(Image.alpha_composite(bg, rgba).convert("RGB"), dtype=np.uint8)
+    return np.array(im.convert("RGB"), dtype=np.uint8)
+
+
+def load_image_rgb(path: str) -> Any:
+    """Load an image file as ``(H, W, 3)`` uint8 RGB numpy array, compositing transparency onto white."""
+    if not path or not os.path.isfile(path):
+        return None
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            return _pil_to_rgb_white_bg(im)
+    except Exception:
+        return None
+
+
+def grab_clipboard_rgb() -> Any:
+    """Grab an image (or copied image file path) from the system clipboard as ``(H, W, 3)`` uint8 RGB."""
+    try:
+        from PIL import Image, ImageGrab
+
+        grabbed = ImageGrab.grabclipboard()
+        if isinstance(grabbed, Image.Image):
+            return _pil_to_rgb_white_bg(grabbed)
+        if isinstance(grabbed, list):
+            for p in grabbed:
+                if isinstance(p, str) and os.path.isfile(p):
+                    img = load_image_rgb(p)
+                    if img is not None:
+                        return img
+    except Exception:
+        pass
+    return None
 
 
 def int_stepper(
@@ -201,3 +316,115 @@ def draw_editor_line_highlight(editor, theme: ThemePalette) -> None:
         dl.add_line(imgui.ImVec2(p0.x, p1.y), imgui.ImVec2(p1.x, p1.y), u32(theme.editor_line_edge), 1.0)
     except Exception:
         pass
+
+
+def inline_label_row(
+    label: str,
+    *,
+    tooltip_text: str = "",
+    label_frac: float = 0.28,
+    min_label_w: float = 96.0,
+    max_label_w: float = 160.0,
+) -> float:
+    """Render a compact single-row ``[Label | Widget]`` prefix and return remaining widget width.
+
+    Falls back to stacked layout only when the container is very narrow (< 260 px).
+    """
+    avail = max(120.0, imgui.get_content_region_avail().x)
+    if avail < 260.0:
+        imgui.text(label)
+        if tooltip_text or label:
+            tooltip(tooltip_text or label)
+        return avail
+
+    label_w = max(min_label_w, min(max_label_w, avail * label_frac))
+    start_x = imgui.get_cursor_pos_x()
+    imgui.align_text_to_frame_padding()
+    shown = trim_label(label, label_w - 8.0)
+    imgui.text(shown)
+    if imgui.is_item_hovered(imgui.HoveredFlags_.delay_short):
+        full_tip = f"{label}\n{tooltip_text}" if (tooltip_text and shown != label) else (tooltip_text or (label if shown != label else ""))
+        if full_tip:
+            imgui.begin_tooltip()
+            imgui.push_text_wrap_pos(360.0)
+            imgui.text_unformatted(full_tip)
+            imgui.pop_text_wrap_pos()
+            imgui.end_tooltip()
+    imgui.same_line()
+    imgui.set_cursor_pos_x(start_x + label_w)
+    return max(100.0, avail - label_w)
+
+
+def rows_to_csv(rows: Sequence[Mapping[str, Any]]) -> str:
+    """Serialize a sequence of dict-like rows into a CSV string."""
+    if not rows:
+        return ""
+    fieldnames: list[str] = []
+    for r in rows:
+        if isinstance(r, Mapping):
+            for k in r.keys():
+                ks = str(k)
+                if ks not in fieldnames:
+                    fieldnames.append(ks)
+    if not fieldnames:
+        return ""
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=fieldnames, extrasaction="ignore")
+    writer.writeheader()
+    for r in rows:
+        if isinstance(r, Mapping):
+            writer.writerow({str(k): v for k, v in r.items()})
+    return buf.getvalue()
+
+
+def save_rows_csv(path: str, rows: Sequence[Mapping[str, Any]]) -> None:
+    """Write a sequence of dict-like rows to ``path`` as UTF-8-SIG CSV (Excel CJK friendly)."""
+    if not path or not rows:
+        return
+    if not path.lower().endswith(".csv"):
+        path += ".csv"
+    text = rows_to_csv(rows)
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        f.write(text)
+
+
+def _pil_to_rgb_white_bg(im: Any) -> Any:
+    import numpy as np
+    from PIL import Image
+
+    if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+        rgba = im.convert("RGBA")
+        bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        return np.array(Image.alpha_composite(bg, rgba).convert("RGB"), dtype=np.uint8)
+    return np.array(im.convert("RGB"), dtype=np.uint8)
+
+
+def load_image_rgb(path: str) -> Any:
+    """Load an image file as ``(H, W, 3)`` uint8 RGB numpy array, compositing transparency onto white."""
+    if not path or not os.path.isfile(path):
+        return None
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            return _pil_to_rgb_white_bg(im)
+    except Exception:
+        return None
+
+
+def grab_clipboard_rgb() -> Any:
+    """Grab an image (or copied image file path) from the system clipboard as ``(H, W, 3)`` uint8 RGB."""
+    try:
+        from PIL import Image, ImageGrab
+
+        grabbed = ImageGrab.grabclipboard()
+        if isinstance(grabbed, Image.Image):
+            return _pil_to_rgb_white_bg(grabbed)
+        if isinstance(grabbed, list):
+            for p in grabbed:
+                if isinstance(p, str) and os.path.isfile(p):
+                    img = load_image_rgb(p)
+                    if img is not None:
+                        return img
+    except Exception:
+        pass
+    return None

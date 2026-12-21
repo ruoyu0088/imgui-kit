@@ -40,6 +40,10 @@
 ::: imgui_kit.widgets.toast
 ::: imgui_kit.widgets.path_picker
 ::: imgui_kit.widgets.image_preview
+::: imgui_kit.widgets.image_canvas
+::: imgui_kit.widgets.stepped_slider
+::: imgui_kit.widgets.audio_waveform
+::: imgui_kit.widgets.svg_viewer
 ::: imgui_kit.widgets.metrics
 
 ---

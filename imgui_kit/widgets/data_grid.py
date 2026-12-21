@@ -13,7 +13,8 @@ from typing import Any, Callable
 
 from ..signals import Signal
 from ..theme import ThemePalette
-from .base import TextOrFn
+from .base import TextOrFn, current_dialogs, current_lang
+from .helpers import copy_text, rows_to_csv, save_rows_csv
 from .table import Column, DataTable
 
 
@@ -580,6 +581,7 @@ class DataGrid:
         multi_select: bool = False,
         searchable: bool = False,
         editable: bool = False,
+        show_csv_actions: bool = False,
         search_hint: TextOrFn = "",
         empty_text: TextOrFn = "",
         on_select: Callable[[list[Any]], None] | None = None,
@@ -596,6 +598,7 @@ class DataGrid:
         self._multi_select = bool(multi_select)
         self._searchable = bool(searchable)
         self._editable = bool(editable)
+        self._show_csv_actions = bool(show_csv_actions)
         self._search_hint = search_hint
         self._empty_text = empty_text
 
@@ -851,6 +854,20 @@ class DataGrid:
     def _make_setter(self, key: str) -> Callable[[int, Any], None]:
         return lambda i, v: self._adapter.set_cell(i, key, v)
 
+    def export_rows(self) -> list[dict[str, Any]]:
+        """Return all grid rows as a list of ``dict[col_name, value]``."""
+        cols = self._adapter.column_names()
+        n = self._adapter.row_count()
+        return [{c: self._adapter.get_cell(i, c) for c in cols} for i in range(n)]
+
+    def export_csv(self) -> str:
+        """Serialize all grid rows to a CSV string."""
+        return rows_to_csv(self.export_rows())
+
+    def save_csv(self, path: str) -> None:
+        """Write all grid rows to ``path`` as UTF-8-SIG CSV."""
+        save_rows_csv(path, self.export_rows())
+
     # ---- Rendering ----
     def render(
         self,
@@ -860,9 +877,27 @@ class DataGrid:
         lang: str | None = None,
     ) -> None:
         """Render the bound dataset using the underlying virtualized :class:`DataTable`."""
+        from imgui_bundle import imgui
+
         # Auto-hydrate if bound to an initially empty list that later received items
         if self._adapter.kind == "empty" and isinstance(self._adapter.data, Sequence) and len(self._adapter.data) > 0:
             self.set_data(self._adapter.data, reset_selection=False, _emit=False)
+
+        if self._show_csv_actions and self._adapter.row_count() > 0:
+            lc = current_lang(lang)
+            lbl_copy = {"zh": "复制 CSV", "en": "Copy CSV", "ja": "CSV をコピー"}.get(lc, "Copy CSV")
+            lbl_save = {"zh": "保存 CSV", "en": "Save CSV", "ja": "CSV を保存"}.get(lc, "Save CSV")
+            dlg_title = {"zh": "保存表格为 CSV", "en": "Save Table as CSV", "ja": "テーブルを CSV で保存"}.get(lc, "Save CSV")
+            imgui.push_id(f"csv_{self.id}")
+            if imgui.small_button(lbl_copy):
+                copy_text(self.export_csv())
+            imgui.same_line()
+            if imgui.small_button(lbl_save):
+                dialogs = current_dialogs()
+                if dialogs is not None:
+                    dialogs.save_file(dlg_title, filters=["CSV", "*.csv"], callback=self.save_csv)
+            imgui.pop_id()
+
         self._table.render(
             range(self._adapter.row_count()),
             height=height,

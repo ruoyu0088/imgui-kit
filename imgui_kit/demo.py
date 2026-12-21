@@ -18,6 +18,7 @@ from typing import Any
 from imgui_bundle import ImVec2, imgui
 
 from . import (
+    AudioWaveformWidget,
     BUILTIN_ICONS,
     Card,
     CodeEditor,
@@ -33,7 +34,9 @@ from . import (
     FieldSpec,
     FormGrid,
     IconButton,
+    ImageCompareView,
     ImagePreview,
+    InteractiveImageCanvas,
     LogConsole,
     MessageDialog,
     MetricCard,
@@ -46,6 +49,8 @@ from . import (
     SplitPane,
     StatusBadge,
     StatusBar,
+    SteppedSlider,
+    SvgViewer,
     TabControl,
     TabItem,
     ThemeConfig,
@@ -410,7 +415,58 @@ class ImGuiKitDemoApp(DesktopApp):
             data=[dict(r) for r in self._rows[:20]],
             searchable=True,
             editable=True,
+            show_csv_actions=True,
             on_cell_edited=lambda row, col, val: self.console.append(f"DataGrid edited [{col}] -> {val!r}", "ok"),
+        )
+
+        # ---- Tier 1 Media & Ergonomic Widgets Demo ----
+        self.stepped_gain = SteppedSlider(
+            "##demo_sl_gain",
+            lambda: self._t("对比度增益", "Contrast Gain", "コントラスト"),
+            value=1.40,
+            min_val=0.40,
+            max_val=3.00,
+            step=0.10,
+            tooltip_text=lambda: self._t("支持鼠标拖动、直接输入、[-]/[+] 及键盘方向键微调", "Slider + input + [-]/[+] + arrow keys", "スライダー・直接入力・矢印キー対応"),
+            on_change=lambda _v: self._refresh_compare_demo(),
+        )
+        self.stepped_steps = SteppedSlider(
+            "##demo_sl_steps",
+            lambda: self._t("整数步进", "Integer Steps", "整数ステップ"),
+            value=16,
+            min_val=2,
+            max_val=64,
+            step=2,
+            is_int=True,
+            tooltip_text=lambda: self._t("按住 Shift + 方向键可 10 倍步进", "Hold Shift + arrow keys for 10x step", "Shift + 矢印キーで 10 倍ステップ"),
+        )
+        self.compare_view = ImageCompareView(
+            "##demo_compare",
+            title=lambda: self._t("大图对比查看", "Compare Viewer", "比較ビューア"),
+            height=290.0,
+        )
+        self.audio_wave = AudioWaveformWidget(
+            "##demo_audio_wave",
+            label=lambda: self._t("交互式音频波形 (支持缩放 / 选区播放 / 录音 / WAV & MP3 导出)", "AudioWaveformWidget (Zoom / Region Play / Record / WAV & MP3)", "インタラクティブ音声波形"),
+            sample_rate=24000,
+            height=110.0,
+            allow_record=True,
+            allow_export=True,
+        )
+        self.svg_viewer = SvgViewer(
+            "##demo_svg_viewer",
+            label=lambda: self._t("2K SVG 矢量图预览 (支持白底/透明格 / 导出 SVG & PNG)", "SvgViewer (2K Preview / BG Toggle / Export SVG & PNG)", "2K SVG ビューア"),
+            height=290.0,
+        )
+        self.media_tabs = TabControl(
+            "##demo_media_tabs",
+            [
+                TabItem("compare", lambda: self._t("步进滑块与图像对比", "Slider & Compare", "スライダー・画像比較"), self._render_media_compare_subtab),
+                TabItem("audio", lambda: self._t("音频波形与播放", "Audio Waveform", "音声波形"), self._render_media_audio_subtab),
+                TabItem("svg", lambda: self._t("SVG 矢量预览", "SVG Viewer", "SVG ビューア"), self._render_media_svg_subtab),
+                TabItem("basic", lambda: self._t("基础预览与信号", "ImagePreview & Signal", "基本プレビュー"), self._render_media_basic_subtab),
+            ],
+            active_key="compare",
         )
 
         # ---- TreeView + MetricCards / Sparklines ----
@@ -593,8 +649,48 @@ class ImGuiKitDemoApp(DesktopApp):
         return self._worker_running or self.busy_modal.active
 
     def on_post_init(self) -> None:
-        """Initialize the default procedural preview image after GL context creation."""
+        """Initialize procedural demo media after GL context creation."""
         self._apply_preview_pattern("gradient")
+        self._refresh_compare_demo()
+        self._init_audio_and_svg_demo()
+
+    def _refresh_compare_demo(self) -> None:
+        try:
+            import numpy as np
+            h, w = 256, 384
+            yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+            r = (xx / w * 220.0 + 25.0)
+            g = (yy / h * 200.0 + 30.0)
+            b = (0.5 + 0.5 * np.sin((xx + yy) * 0.05)) * 210.0 + 25.0
+            before = np.stack([r, g, b], axis=-1).clip(0, 255).astype(np.uint8)
+            gain = float(self.stepped_gain.value)
+            after = np.clip((before.astype(np.float32) - 128.0) * gain + 128.0, 0, 255).astype(np.uint8)
+            self.compare_view.set_images(after, before)
+        except Exception:
+            pass
+
+    def _init_audio_and_svg_demo(self) -> None:
+        try:
+            import numpy as np
+            sr = 24000
+            t = np.linspace(0.0, 3.0, sr * 3, endpoint=False, dtype=np.float32)
+            env = np.exp(-1.2 * (t % 0.75)) * (0.65 + 0.35 * np.sin(2.0 * np.pi * 2.0 * t))
+            freqs = np.where(t < 0.75, 440.0, np.where(t < 1.5, 554.37, np.where(t < 2.25, 659.25, 880.0)))
+            wav = (0.45 * env * np.sin(2.0 * np.pi * freqs * t)).astype(np.float32)
+            self.audio_wave.set_audio(wav, sr, status="Demo Chime (3.00s @ 24000Hz)")
+        except Exception:
+            pass
+        demo_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">'
+            '<defs><linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">'
+            '<stop offset="0%" stop-color="#3B82F6"/><stop offset="100%" stop-color="#8B5CF6"/>'
+            '</linearGradient></defs>'
+            '<rect x="16" y="16" width="208" height="208" rx="44" fill="url(#g1)"/>'
+            '<polygon points="120,46 142,96 196,102 155,138 167,192 120,164 73,192 85,138 44,102 98,96" '
+            'fill="#FDE047" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/>'
+            '</svg>'
+        )
+        self.svg_viewer.set_svg(demo_svg)
 
     def on_theme_changed(self, theme: ThemePalette) -> None:
         """Log theme switches to the demo console."""
@@ -608,8 +704,11 @@ class ImGuiKitDemoApp(DesktopApp):
         )
 
     def on_before_exit(self) -> None:
-        """Release the preview GPU texture before shutdown."""
+        """Release GPU textures and stop audio playback before shutdown."""
         self.preview.destroy()
+        self.compare_view.destroy()
+        self.audio_wave.dispose()
+        self.svg_viewer.destroy()
 
     def measure_topbar_left(self) -> float:
         """Return the width reserved for the demo pill tabs in the title bar."""
@@ -1006,6 +1105,25 @@ class ImGuiKitDemoApp(DesktopApp):
             self.editor.render()
 
     def _render_media_tab(self) -> None:
+        self.media_tabs.render(tab_style="underline", height=imgui.get_content_region_avail().y, bordered=False)
+
+    def _render_media_compare_subtab(self) -> None:
+        with Card("##sl_card", self._t("键鼠友好步进滑块 (SteppedSlider)", "Ergonomic SteppedSlider", "ステップスライダー")):
+            self.stepped_gain.render()
+            self.stepped_steps.render()
+        imgui.spacing()
+        with Card("##cmp_card", self._t("交互式图像缩放/卷帘对比 (InteractiveImageCanvas & ImageCompareView)", "InteractiveImageCanvas & ImageCompareView", "ズーム・比較ビューア"), auto_height=False):
+            self.compare_view.render(height=max(200.0, imgui.get_content_region_avail().y - 36.0))
+
+    def _render_media_audio_subtab(self) -> None:
+        with Card("##aud_card", self._t("交互式音频波形 (AudioWaveformWidget)", "AudioWaveformWidget", "音声波形ウィジェット")):
+            self.audio_wave.render()
+
+    def _render_media_svg_subtab(self) -> None:
+        with Card("##svg_card", self._t("SVG 矢量图预览 (SvgViewer)", "SvgViewer", "SVG ビューア"), auto_height=False):
+            self.svg_viewer.render(height=max(200.0, imgui.get_content_region_avail().y - 90.0))
+
+    def _render_media_basic_subtab(self) -> None:
         with Card("##media_ctrl", self._t("ImagePreview 与跨线程 Signal.emit_queued()", "ImagePreview & Thread-Safe Signal.emit_queued()", "ImagePreview と非同期シグナル")):
             self.image_picker.render()
             imgui.spacing()
