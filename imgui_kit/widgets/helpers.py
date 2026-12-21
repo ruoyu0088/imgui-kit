@@ -94,7 +94,7 @@ def int_stepper(
         elif hovered and not active and io.mouse_wheel != 0.0:
             delta += s if io.mouse_wheel > 0 else -s
         if delta != 0:
-            new_val = int(value) + delta
+            new_val = int(new_val) + delta
             changed = True
 
     if delta != 0 or not active:
@@ -103,6 +103,16 @@ def int_stepper(
         clamped = int(new_val)
     if clamped != int(value):
         changed = True
+
+    if active and delta != 0:
+        internal = getattr(imgui, "internal", None)
+        if internal is not None:
+            active_id = internal.get_active_id()
+            if active_id:
+                state = internal.get_input_text_state(active_id)
+                if state is not None:
+                    state.reload_user_buf_and_move_to_end()
+
     return changed, clamped
 
 

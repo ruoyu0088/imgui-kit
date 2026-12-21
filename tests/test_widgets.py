@@ -215,7 +215,12 @@ class WidgetLogicTests(unittest.TestCase):
         self.assertEqual(len(tb.items), 4)
 
     def test_p1_widgets_and_version(self) -> None:
-        self.assertEqual(__version__, "0.6.0")
+        import re
+
+        pyproject_text = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+        m = re.search(r'^version\s*=\s*"([^"]+)"', pyproject_text, re.M)
+        self.assertIsNotNone(m)
+        self.assertEqual(__version__, m.group(1))
 
         paths: list[str] = []
         picker = PathPicker("##p", value="", mode="folder", on_change=paths.append)
@@ -316,6 +321,71 @@ class WidgetLogicTests(unittest.TestCase):
             self.assertFalse(ed.is_dirty)
             self.assertEqual(p.read_bytes(), b"[workspace]\r\nname = 'updated'\r\n")
             self.assertEqual(len(saved_texts), 1)
+
+    def test_int_stepper_active_arrow_keys_reload_buffer(self) -> None:
+        from imgui_bundle import imgui
+        from imgui_kit import int_stepper
+
+        ctx = imgui.create_context()
+        try:
+            io = imgui.get_io()
+            io.display_size = (800, 600)
+            io.delta_time = 1.0 / 60.0
+            io.backend_flags |= imgui.BackendFlags_.renderer_has_textures
+
+            val = 50
+
+            def step(focus: bool = False, key: object | None = None, shift: bool = False) -> tuple[bool, int, bool, str | None]:
+                nonlocal val
+                io.add_key_event(imgui.Key.mod_shift, shift)
+                if key is not None:
+                    io.add_key_event(key, True)
+                imgui.new_frame()
+                imgui.begin("stepper_test")
+                if focus:
+                    imgui.set_keyboard_focus_here()
+                changed, val = int_stepper("##s", val, 0, 1000, step=1, fast_step=10)
+                active = imgui.is_item_active()
+                aid = imgui.internal.get_active_id()
+                st = imgui.internal.get_input_text_state(aid) if aid else None
+                txt = st.get_text() if st is not None else None
+                imgui.end()
+                imgui.end_frame()
+                if key is not None:
+                    io.add_key_event(key, False)
+                io.add_key_event(imgui.Key.mod_shift, False)
+                return changed, val, active, txt
+
+            step()
+            step(focus=True)
+            _, v, active, txt = step()
+            self.assertTrue(active)
+            self.assertEqual((v, txt), (50, "50"))
+
+            ch, v, active, _ = step(key=imgui.Key.up_arrow)
+            self.assertTrue(ch)
+            self.assertEqual(v, 51)
+            self.assertTrue(active)
+            _, v, active, txt = step()
+            self.assertTrue(active)
+            self.assertEqual((v, txt), (51, "51"))
+
+            ch, v, _, _ = step(key=imgui.Key.up_arrow, shift=True)
+            self.assertTrue(ch)
+            self.assertEqual(v, 61)
+            _, v, active, txt = step()
+            self.assertTrue(active)
+            self.assertEqual((v, txt), (61, "61"))
+
+            ch, v, _, _ = step(key=imgui.Key.down_arrow)
+            self.assertTrue(ch)
+            self.assertEqual(v, 60)
+            _, v, active, txt = step()
+            self.assertTrue(active)
+            self.assertEqual((v, txt), (60, "60"))
+        finally:
+            imgui.destroy_context(ctx)
+
 
 
 if __name__ == "__main__":
