@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import os
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from imgui_bundle import hello_imgui, imgui, immapp
 
@@ -41,15 +41,20 @@ from .theme import (
 from .widgets import ToastManager, ToastTone, render_theme_picker_popup, set_ui_context, tooltip, trim_label
 from .win32 import (
     NativeFramelessWindow,
+    SingleInstanceGuard,
+    SystemTrayIcon,
+    WM_TRAYICON,
     apply_win11_dark_mode_border,
     apply_win32_window_icon,
     destroy_icons,
     get_screen_cursor_pos,
     get_virtual_screen_bounds,
     get_window_rect,
+    hide_window,
     is_left_mouse_down,
     is_window_maximized,
     minimize_window,
+    restore_and_focus_window,
     set_window_pos,
     set_window_rect,
     set_windows_app_id,
@@ -91,6 +96,10 @@ class DesktopApp:
         ini_filename: str = "",
         show_theme_button: bool = True,
         show_font_button: bool = True,
+        single_instance: bool = False,
+        minimize_to_tray: bool = False,
+        close_to_tray: bool = False,
+        tray_tooltip: str | None = None,
     ):
         self.app_id = app_id
         self.title = title
@@ -105,6 +114,11 @@ class DesktopApp:
         self.ini_filename = ini_filename
         self.show_theme_button = show_theme_button
         self.show_font_button = show_font_button
+        self.minimize_to_tray: bool = bool(minimize_to_tray)
+        self.close_to_tray: bool = bool(close_to_tray)
+        # Tray mode always implies single-instance so relaunching restores the hidden app
+        self.single_instance: bool = bool(single_instance or self.minimize_to_tray or self.close_to_tray)
+        self.tray_tooltip: str = tray_tooltip if tray_tooltip is not None else title
 
         # Persistent settings
         merged_defaults = {"theme": default_theme}
@@ -132,7 +146,11 @@ class DesktopApp:
         self._icon_handles: list[int] = []
         self._icon_tex: GLTexture | None = None
         self._hidden: bool = False
+        self._in_tray: bool = False
         self._open_theme_popup: bool = False
+        self._single_instance_guard: SingleInstanceGuard | None = None
+        self._tray_icon: SystemTrayIcon | None = None
+        self._second_instance_pending: bool = False
 
         # Native Win32 frameless subclass (Aero Snap, Win+Up/Down/Left/Right, edge dock)
         self._native_frameless = NativeFramelessWindow(min_size=self.min_size, resize_margin=7)
@@ -188,7 +206,7 @@ class DesktopApp:
         self.settings.set("ui_font_size", float(self.fonts.ui_size))
         self.settings.set("mono_font_path", self.fonts.mono_path)
         self.settings.set("mono_font_size", float(self.fonts.mono_size))
-        if self._hwnd and not self._hidden and not is_window_maximized(self._hwnd):
+        if self._hwnd and not self._hidden and not self._in_tray and not is_window_maximized(self._hwnd):
             rect = get_window_rect(self._hwnd)
             if rect is not None and rect[2] >= self.min_size[0] and rect[3] >= self.min_size[1]:
                 self.settings.set("window_x", rect[0])
@@ -202,6 +220,131 @@ class DesktopApp:
         """Request graceful termination of the application event loop."""
         if self.runner_params is not None:
             self.runner_params.app_shall_exit = True
+
+    @property
+    def is_in_tray(self) -> bool:
+        """Return ``True`` while the main window is hidden in the system tray."""
+        return self._in_tray
+
+    def set_minimize_to_tray(self, enabled: bool) -> None:
+        """Enable or disable minimizing to the Windows system tray at runtime.
+
+        Enabling tray mode also ensures single-instance protection is active.
+        """
+        self.minimize_to_tray = bool(enabled)
+        if self.minimize_to_tray:
+            self.single_instance = True
+            if not self._hidden:
+                self._ensure_single_instance_acquired()
+                if self._hwnd:
+                    self._ensure_tray_icon()
+        elif not self.close_to_tray:
+            if self._in_tray:
+                self.restore_from_tray()
+            self._destroy_tray_icon()
+
+    def set_close_to_tray(self, enabled: bool) -> None:
+        """Enable or disable hiding to the system tray when clicking the Close button."""
+        self.close_to_tray = bool(enabled)
+        if self.close_to_tray:
+            self.single_instance = True
+            if not self._hidden:
+                self._ensure_single_instance_acquired()
+                if self._hwnd:
+                    self._ensure_tray_icon()
+        elif not self.minimize_to_tray:
+            if self._in_tray:
+                self.restore_from_tray()
+            self._destroy_tray_icon()
+
+    def hide_to_tray(self) -> bool:
+        """Hide the main window into the Windows system tray.
+
+        Returns ``True`` if the tray icon is active and the window was hidden.
+        """
+        if self._hidden or not self._hwnd:
+            return False
+        if not self._ensure_tray_icon():
+            return False
+        if not self._in_tray:
+            self.save_settings()
+        self._in_tray = True
+        hide_window(self._hwnd)
+        return True
+
+    def restore_from_tray(self) -> None:
+        """Restore and focus the main window from the system tray or minimized state."""
+        self._in_tray = False
+        if self._hwnd and not self._hidden:
+            restore_and_focus_window(self._hwnd)
+
+    def _tray_default_labels(self) -> tuple[str, str]:
+        lang = normalize_lang(self.get_ui_language())
+        if lang == "en":
+            return ("Show Window", "Exit")
+        if lang == "ja":
+            return ("ウィンドウを表示", "終了")
+        return ("显示窗口", "退出")
+
+    def _ensure_single_instance_acquired(self) -> bool:
+        if self._single_instance_guard is None:
+            self._single_instance_guard = SingleInstanceGuard(self.app_id)
+        if self._single_instance_guard.is_primary:
+            return True
+        ok = self._single_instance_guard.acquire()
+        if ok and self._native_frameless.active and self._single_instance_guard.activate_message_id:
+            self._native_frameless.set_message_handler(
+                self._single_instance_guard.activate_message_id,
+                self._handle_activate_message,
+            )
+        return ok
+
+    def _release_single_instance(self) -> None:
+        if self._single_instance_guard is not None:
+            if self._single_instance_guard.activate_message_id:
+                self._native_frameless.set_message_handler(self._single_instance_guard.activate_message_id, None)
+            self._single_instance_guard.release()
+            self._single_instance_guard = None
+
+    def _ensure_tray_icon(self) -> bool:
+        if self._hidden or not self._hwnd:
+            return False
+        if self._tray_icon is None:
+            self._tray_icon = SystemTrayIcon(
+                tooltip_text=self.tray_tooltip,
+                on_restore=self.restore_from_tray,
+                on_exit=self.request_exit,
+                menu_items_provider=self.on_tray_menu_items,
+                labels_provider=self._tray_default_labels,
+            )
+        hicon = self._icon_handles[0] if self._icon_handles else 0
+        ok = self._tray_icon.install(self._hwnd, hicon=hicon, tooltip_text=self.tray_tooltip)
+        if ok and self._native_frameless.active:
+            self._native_frameless.set_message_handler(WM_TRAYICON, self._tray_icon.handle_tray_message)
+            if self._tray_icon.taskbar_created_msg:
+                self._native_frameless.set_message_handler(
+                    self._tray_icon.taskbar_created_msg,
+                    self._tray_icon.handle_taskbar_created,
+                )
+        return ok
+
+    def _destroy_tray_icon(self) -> None:
+        if self._tray_icon is not None:
+            self._native_frameless.set_message_handler(WM_TRAYICON, None)
+            if self._tray_icon.taskbar_created_msg:
+                self._native_frameless.set_message_handler(self._tray_icon.taskbar_created_msg, None)
+            self._tray_icon.destroy()
+            self._tray_icon = None
+
+    def _handle_activate_message(self, _hwnd: int, _wparam: int, _lparam: int) -> int:
+        self.restore_from_tray()
+        self._second_instance_pending = True
+        return 0
+
+    def _handle_native_minimize(self) -> bool:
+        if self.minimize_to_tray:
+            return self.hide_to_tray()
+        return False
 
     # ---- Subclass hooks ----
     def on_post_init(self) -> None:
@@ -227,6 +370,17 @@ class DesktopApp:
     def on_settings_save(self) -> None:
         """Lifecycle hook called right before persistent settings are written to disk."""
         pass
+
+    def on_second_instance(self) -> None:
+        """Lifecycle hook called on the UI thread after a second launch restores this window."""
+        pass
+
+    def on_tray_menu_items(self) -> list[tuple[str, Callable[[], None]]]:
+        """Return optional extra ``(label, callback)`` entries for the system tray context menu.
+
+        Use ``("-", None)`` to insert a visual separator.
+        """
+        return []
 
     def is_busy(self) -> bool:
         """Return ``True`` while background work or animations require full ``fps_max`` instead of idle FPS."""
@@ -284,6 +438,15 @@ class DesktopApp:
         )
         if self._hwnd and not self._native_frameless.active:
             self._native_frameless.install(self._hwnd, is_dark=self.theme.is_dark)
+        if self._hwnd and self._native_frameless.active:
+            self._native_frameless.set_on_minimize(self._handle_native_minimize)
+            if self._single_instance_guard is not None and self._single_instance_guard.activate_message_id:
+                self._native_frameless.set_message_handler(
+                    self._single_instance_guard.activate_message_id,
+                    self._handle_activate_message,
+                )
+        if self._hwnd and (self.minimize_to_tray or self.close_to_tray):
+            self._ensure_tray_icon()
 
     def _internal_post_init(self) -> None:
         self._apply_icon_and_corners()
@@ -327,6 +490,10 @@ class DesktopApp:
         self.dialogs.poll()
         drain_ui_signals()
 
+        if self._second_instance_pending:
+            self._second_instance_pending = False
+            self.on_second_instance()
+
         self.on_pre_new_frame()
 
         busy = (
@@ -349,9 +516,11 @@ class DesktopApp:
             if self._icon_tex is not None:
                 self._icon_tex.destroy()
                 self._icon_tex = None
+            self._destroy_tray_icon()
             self._native_frameless.uninstall()
             destroy_icons(self._icon_handles)
             self._icon_handles.clear()
+            self._release_single_instance()
 
     def _internal_render_gui(self) -> None:
         set_ui_context(
@@ -606,8 +775,15 @@ class DesktopApp:
             # Minimize button
             mp0 = imgui.get_cursor_screen_pos()
             if imgui.button("##imgui_kit_win_min", imgui.ImVec2(w_win_btn, frame_h)):
-                minimize_window(self._hwnd)
-            tooltip("最小化")
+                if self.minimize_to_tray:
+                    if not self.hide_to_tray():
+                        minimize_window(self._hwnd)
+                else:
+                    minimize_window(self._hwnd)
+            if self.minimize_to_tray:
+                tooltip("Minimize to Tray" if lang == "en" else ("トレイに最小化" if lang == "ja" else "最小化到托盘"))
+            else:
+                tooltip("Minimize" if lang == "en" else ("最小化" if lang == "ja" else "最小化"))
             mcx = mp0.x + w_win_btn * 0.5
             mcy = mp0.y + frame_h * 0.5
             dl.add_line(imgui.ImVec2(mcx - 6.0, mcy + 0.5), imgui.ImVec2(mcx + 6.0, mcy + 0.5), text_u32, 1.5)
@@ -664,9 +840,16 @@ class DesktopApp:
         ):
             cp0 = imgui.get_cursor_screen_pos()
             if imgui.button("##imgui_kit_win_close", imgui.ImVec2(w_close_btn, frame_h)):
-                self.request_exit()
+                if self.close_to_tray:
+                    if not self.hide_to_tray():
+                        self.request_exit()
+                else:
+                    self.request_exit()
             close_hovered = imgui.is_item_hovered() or imgui.is_item_active()
-            tooltip("关闭")
+            if self.close_to_tray:
+                tooltip("Hide to Tray" if lang == "en" else ("トレイに隠す" if lang == "ja" else "隐藏到托盘"))
+            else:
+                tooltip("Close" if lang == "en" else ("閉じる" if lang == "ja" else "关闭"))
             ccx = cp0.x + w_close_btn * 0.5
             ccy = cp0.y + frame_h * 0.5
             close_col = u32(self.theme.text_on_danger) if close_hovered else text_u32
@@ -816,15 +999,24 @@ class DesktopApp:
         on_frame=None,
     ) -> None:
         """Run the application asynchronously on the active asyncio event loop."""
-        if not hidden:
-            set_windows_app_id(self.app_id)
-        rp = self.build_runner_params(
-            hidden=hidden,
-            smoke_frames=smoke_frames,
-            force_theme=force_theme,
-            on_frame=on_frame,
-        )
-        await immapp.run_async(rp)
+        if not hidden and self.single_instance:
+            if not self._ensure_single_instance_acquired():
+                if self._single_instance_guard is not None:
+                    self._single_instance_guard.notify_existing(window_title=self.window_title)
+                return
+        try:
+            if not hidden:
+                set_windows_app_id(self.app_id)
+            rp = self.build_runner_params(
+                hidden=hidden,
+                smoke_frames=smoke_frames,
+                force_theme=force_theme,
+                on_frame=on_frame,
+            )
+            await immapp.run_async(rp)
+        finally:
+            self._destroy_tray_icon()
+            self._release_single_instance()
 
     def run(
         self,

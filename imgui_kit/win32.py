@@ -15,8 +15,11 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
+import hashlib
 import os
+import re
 import sys
+from typing import Callable
 
 _IS_WIN = sys.platform == "win32"
 
@@ -26,6 +29,8 @@ _ICON_BIG = 1
 _IMAGE_ICON = 1
 _LR_LOADFROMFILE = 0x0010
 _LR_DEFAULTSIZE = 0x0040
+_SW_HIDE = 0
+_SW_SHOW = 5
 _SW_MAXIMIZE = 3
 _SW_MINIMIZE = 6
 _SW_RESTORE = 9
@@ -192,6 +197,8 @@ def _rgba_array_to_hicon(rgba_arr) -> int:
         user32.CreateIconIndirect.restype = wintypes.HICON
         hicon = user32.CreateIconIndirect(ctypes.byref(icon_info))
 
+        gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+        gdi32.DeleteObject.restype = wintypes.BOOL
         gdi32.DeleteObject(hbm_color)
         if hbm_mask:
             gdi32.DeleteObject(hbm_mask)
@@ -380,6 +387,46 @@ def minimize_window(hwnd: int) -> None:
         pass
 
 
+def hide_window(hwnd: int) -> None:
+    """Hide the Win32 window ``hwnd`` (removes it from screen and taskbar)."""
+    if not _IS_WIN or not hwnd:
+        return
+    try:
+        ctypes.windll.user32.ShowWindow(wintypes.HWND(hwnd), _SW_HIDE)
+    except Exception:
+        pass
+
+
+def restore_and_focus_window(hwnd: int) -> None:
+    """Show, un-minimize if iconic, and bring ``hwnd`` to the foreground."""
+    if not _IS_WIN or not hwnd:
+        return
+    try:
+        user32 = ctypes.windll.user32
+        h = wintypes.HWND(hwnd)
+        if user32.IsIconic(h):
+            user32.ShowWindow(h, _SW_RESTORE)
+        else:
+            user32.ShowWindow(h, _SW_SHOW)
+        user32.BringWindowToTop(h)
+        if user32.SetForegroundWindow(h):
+            return
+        # Fallback: briefly attach to foreground thread's input queue to bypass focus lock
+        fg = user32.GetForegroundWindow()
+        if fg and int(fg) != int(hwnd):
+            fg_tid = user32.GetWindowThreadProcessId(fg, None)
+            my_tid = ctypes.windll.kernel32.GetCurrentThreadId()
+            if fg_tid and my_tid and fg_tid != my_tid:
+                if user32.AttachThreadInput(my_tid, fg_tid, True):
+                    try:
+                        user32.BringWindowToTop(h)
+                        user32.SetForegroundWindow(h)
+                    finally:
+                        user32.AttachThreadInput(my_tid, fg_tid, False)
+    except Exception:
+        pass
+
+
 def is_window_maximized(hwnd: int) -> bool:
     """Return ``True`` if ``hwnd`` is currently maximized."""
     if not _IS_WIN or not hwnd:
@@ -435,6 +482,8 @@ _WM_GETMINMAXINFO = 0x0024
 _WM_NCDESTROY = 0x0082
 _WM_NCCALCSIZE = 0x0083
 _WM_NCHITTEST = 0x0084
+_WM_SYSCOMMAND = 0x0112
+_SC_MINIMIZE = 0xF020
 
 _HTCLIENT = 1
 _HTCAPTION = 2
@@ -534,6 +583,21 @@ class NativeFramelessWindow:
         self._orig_wndproc: int = 0
         self._wndproc_cb = None
         self._installed: bool = False
+        self._message_handlers: dict[int, Callable[[int, int, int], int | None]] = {}
+        self._on_minimize: Callable[[], bool] | None = None
+
+    def set_message_handler(self, msg: int, handler: Callable[[int, int, int], int | None] | None) -> None:
+        """Register or remove a custom Win32 message callback ``(hwnd, wparam, lparam) -> result | None``."""
+        if not msg:
+            return
+        if handler is None:
+            self._message_handlers.pop(int(msg), None)
+        else:
+            self._message_handlers[int(msg)] = handler
+
+    def set_on_minimize(self, callback: Callable[[], bool] | None) -> None:
+        """Register an ``SC_MINIMIZE`` interceptor returning ``True`` if minimize was handled (e.g. hide to tray)."""
+        self._on_minimize = callback
 
     @property
     def active(self) -> bool:
@@ -669,6 +733,16 @@ class NativeFramelessWindow:
                     return int(user32.CallWindowProcW(ctypes.c_void_p(orig), hwnd, msg, wparam, lparam))
                 return 0
 
+            handler = self._message_handlers.get(int(msg))
+            if handler is not None:
+                handled_ret = handler(int(hwnd), int(wparam), int(lparam))
+                if handled_ret is not None:
+                    return int(handled_ret)
+
+            if msg == _WM_SYSCOMMAND and (int(wparam) & 0xFFF0) == _SC_MINIMIZE:
+                if self._on_minimize is not None and self._on_minimize():
+                    return 0
+
             if msg == _WM_NCCALCSIZE:
                 if wparam and lparam:
                     if user32.IsZoomed(hwnd):
@@ -739,3 +813,480 @@ class NativeFramelessWindow:
         if orig:
             return int(user32.CallWindowProcW(ctypes.c_void_p(orig), hwnd, msg, wparam, lparam))
         return 0
+
+
+# ---------------------------------------------------------------------------
+# Single-Instance Guard (Win32 Named Mutex + Registered Broadcast Message)
+# ---------------------------------------------------------------------------
+_ERROR_ALREADY_EXISTS = 183
+_HWND_BROADCAST = 0xFFFF
+_ASFW_ANY = -1
+
+
+def _sanitize_win32_id(app_id: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", (app_id or "imgui_kit").strip())[:48]
+    digest = hashlib.sha256((app_id or "imgui_kit").encode("utf-8")).hexdigest()[:12]
+    return f"{cleaned}_{digest}"
+
+
+def register_window_message(name: str) -> int:
+    """Register a system-wide unique Win32 window message ID for cross-process IPC."""
+    if not _IS_WIN or not name:
+        return 0
+    try:
+        user32 = ctypes.windll.user32
+        user32.RegisterWindowMessageW.argtypes = [wintypes.LPCWSTR]
+        user32.RegisterWindowMessageW.restype = wintypes.UINT
+        return int(user32.RegisterWindowMessageW(name) or 0)
+    except Exception:
+        return 0
+
+
+class SingleInstanceGuard:
+    """Ensure only one instance of an ``app_id`` runs per user session.
+
+    Uses a Win32 ``Local\\`` named mutex together with a unique registered
+    window message so a second launch can wake up and restore the existing
+    instance even when it is hidden in the system tray.
+    """
+
+    def __init__(self, app_id: str) -> None:
+        self.app_id: str = app_id
+        safe = _sanitize_win32_id(app_id)
+        self.mutex_name: str = f"Local\\imgui_kit.single.{safe}"
+        self.message_name: str = f"imgui_kit.activate.{safe}"
+        self.activate_message_id: int = register_window_message(self.message_name)
+        self._mutex_handle: int = 0
+        self._acquired: bool = False
+
+    @property
+    def is_primary(self) -> bool:
+        """Return ``True`` if this process currently holds the single-instance mutex."""
+        return self._acquired and bool(self._mutex_handle)
+
+    def acquire(self) -> bool:
+        """Attempt to acquire the single-instance lock.
+
+        Returns ``True`` if this is the primary instance (or on non-Windows
+        platforms where the Win32 mutex is unavailable), and ``False`` if
+        another instance of the same ``app_id`` is already running.
+        """
+        if not _IS_WIN:
+            self._acquired = True
+            return True
+        if self._acquired and self._mutex_handle:
+            return True
+        try:
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+            k32.CreateMutexW.restype = wintypes.HANDLE
+            k32.CloseHandle.argtypes = [wintypes.HANDLE]
+            k32.CloseHandle.restype = wintypes.BOOL
+
+            handle = k32.CreateMutexW(None, False, self.mutex_name)
+            err = ctypes.get_last_error()
+            if not handle:
+                return True
+            if err == _ERROR_ALREADY_EXISTS:
+                k32.CloseHandle(handle)
+                self._mutex_handle = 0
+                self._acquired = False
+                return False
+            self._mutex_handle = int(handle)
+            self._acquired = True
+            return True
+        except Exception:
+            self._acquired = True
+            return True
+
+    def notify_existing(self, window_title: str = "") -> bool:
+        """Signal the already-running instance to restore and focus its window."""
+        if not _IS_WIN or not self.activate_message_id:
+            return False
+        try:
+            user32 = ctypes.windll.user32
+            user32.AllowSetForegroundWindow.argtypes = [wintypes.DWORD]
+            user32.AllowSetForegroundWindow.restype = wintypes.BOOL
+            user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            user32.PostMessageW.restype = wintypes.BOOL
+
+            # Permit the primary process to bring itself to the foreground
+            user32.AllowSetForegroundWindow(wintypes.DWORD(_ASFW_ANY & 0xFFFFFFFF))
+            ok = bool(user32.PostMessageW(wintypes.HWND(_HWND_BROADCAST), self.activate_message_id, 0, 0))
+
+            # Direct fallback if window_title matches (FindWindowW also finds hidden windows)
+            if window_title:
+                user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+                user32.FindWindowW.restype = wintypes.HWND
+                hwnd = user32.FindWindowW(None, window_title)
+                if hwnd:
+                    user32.PostMessageW(hwnd, self.activate_message_id, 0, 0)
+                    ok = True
+            return ok
+        except Exception:
+            return False
+
+    def release(self) -> None:
+        """Release the Win32 mutex handle if held."""
+        if not _IS_WIN:
+            self._acquired = False
+            return
+        if self._mutex_handle:
+            try:
+                k32 = ctypes.windll.kernel32
+                k32.CloseHandle.argtypes = [wintypes.HANDLE]
+                k32.CloseHandle.restype = wintypes.BOOL
+                k32.CloseHandle(wintypes.HANDLE(self._mutex_handle))
+            except Exception:
+                pass
+            self._mutex_handle = 0
+        self._acquired = False
+
+
+# ---------------------------------------------------------------------------
+# Native Win32 System Tray Icon (Shell_NotifyIconW + Native Popup Menu)
+# ---------------------------------------------------------------------------
+WM_TRAYICON = 0x8000 + 0x42  # WM_APP + 0x42
+
+_NIM_ADD = 0x00000000
+_NIM_MODIFY = 0x00000001
+_NIM_DELETE = 0x00000002
+
+_NIF_MESSAGE = 0x00000001
+_NIF_ICON = 0x00000002
+_NIF_TIP = 0x00000004
+
+_WM_NULL = 0x0000
+_WM_CONTEXTMENU = 0x007B
+_WM_LBUTTONUP = 0x0202
+_WM_LBUTTONDBLCLK = 0x0203
+_WM_RBUTTONUP = 0x0205
+
+_MF_STRING = 0x00000000
+_MF_SEPARATOR = 0x00000800
+_TPM_LEFTALIGN = 0x0000
+_TPM_RIGHTBUTTON = 0x0002
+_TPM_NONOTIFY = 0x0080
+_TPM_RETURNCMD = 0x0100
+_IDI_APPLICATION = 32512
+
+
+class _NOTIFYICONDATAW(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("hWnd", wintypes.HWND),
+        ("uID", wintypes.UINT),
+        ("uFlags", wintypes.UINT),
+        ("uCallbackMessage", wintypes.UINT),
+        ("hIcon", wintypes.HICON),
+        ("szTip", wintypes.WCHAR * 128),
+        ("dwState", wintypes.DWORD),
+        ("dwStateMask", wintypes.DWORD),
+        ("szInfo", wintypes.WCHAR * 256),
+        ("uTimeoutOrVersion", wintypes.UINT),
+        ("szInfoTitle", wintypes.WCHAR * 64),
+        ("dwInfoFlags", wintypes.DWORD),
+        ("guidItem", ctypes.c_byte * 16),
+        ("hBalloonIcon", wintypes.HICON),
+    ]
+
+
+def _make_default_tray_hicon() -> int:
+    """Generate a crisp 32x32 fallback HICON (rounded indigo badge) with zero external deps."""
+    if not _IS_WIN:
+        return 0
+    try:
+        w, h = 32, 32
+        bgra = bytearray(w * h * 4)
+        for y in range(h):
+            for x in range(w):
+                # Rounded square mask (radius 7)
+                dx = max(0, 7 - x, x - (w - 8))
+                dy = max(0, 7 - y, y - (h - 8))
+                dist2 = dx * dx + dy * dy
+                idx = (y * w + x) * 4
+                if dist2 <= 49:
+                    # Subtle top-left to bottom-right indigo/blue gradient
+                    t = (x + y) / float(w + h - 2)
+                    r = int(59 + (124 - 59) * t)
+                    g = int(130 + (58 - 130) * t)
+                    b = int(246 + (237 - 246) * t)
+                    a = 255
+                    # White centered glyph ("I" + dot) for legibility at 16x16
+                    in_bar = (13 <= x <= 18) and (13 <= y <= 24)
+                    in_dot = (13 <= x <= 18) and (7 <= y <= 10)
+                    if in_bar or in_dot:
+                        r, g, b = 255, 255, 255
+                    bgra[idx] = b
+                    bgra[idx + 1] = g
+                    bgra[idx + 2] = r
+                    bgra[idx + 3] = a
+
+        gdi32 = ctypes.windll.gdi32
+        user32 = ctypes.windll.user32
+
+        bmi = _BITMAPINFO()
+        bmi.bmiHeader.biSize = ctypes.sizeof(_BITMAPINFOHEADER)
+        bmi.bmiHeader.biWidth = w
+        bmi.bmiHeader.biHeight = -h
+        bmi.bmiHeader.biPlanes = 1
+        bmi.bmiHeader.biBitCount = 32
+        bmi.bmiHeader.biCompression = _BI_RGB
+
+        bits_ptr = ctypes.c_void_p()
+        gdi32.CreateDIBSection.argtypes = [
+            wintypes.HDC, ctypes.POINTER(_BITMAPINFO), wintypes.UINT,
+            ctypes.POINTER(ctypes.c_void_p), wintypes.HANDLE, wintypes.DWORD,
+        ]
+        gdi32.CreateDIBSection.restype = wintypes.HBITMAP
+        hbm_color = gdi32.CreateDIBSection(
+            None, ctypes.byref(bmi), _DIB_RGB_COLORS, ctypes.byref(bits_ptr), None, 0
+        )
+        if not hbm_color or not bits_ptr.value:
+            return 0
+        ctypes.memmove(bits_ptr.value, bytes(bgra), len(bgra))
+
+        gdi32.CreateBitmap.argtypes = [
+            ctypes.c_int, ctypes.c_int, wintypes.UINT, wintypes.UINT, ctypes.c_void_p
+        ]
+        gdi32.CreateBitmap.restype = wintypes.HBITMAP
+        hbm_mask = gdi32.CreateBitmap(w, h, 1, 1, None)
+
+        icon_info = _ICONINFO()
+        icon_info.fIcon = True
+        icon_info.xHotspot = 0
+        icon_info.yHotspot = 0
+        icon_info.hbmMask = hbm_mask
+        icon_info.hbmColor = hbm_color
+
+        user32.CreateIconIndirect.argtypes = [ctypes.POINTER(_ICONINFO)]
+        user32.CreateIconIndirect.restype = wintypes.HICON
+        hicon = user32.CreateIconIndirect(ctypes.byref(icon_info))
+
+        gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+        gdi32.DeleteObject.restype = wintypes.BOOL
+        gdi32.DeleteObject(hbm_color)
+        if hbm_mask:
+            gdi32.DeleteObject(hbm_mask)
+        return int(hicon or 0)
+    except Exception:
+        return 0
+
+
+class SystemTrayIcon:
+    """Zero-dependency native Win32 notification-area (system tray) icon."""
+
+    def __init__(
+        self,
+        *,
+        tooltip_text: str = "imgui-kit",
+        on_restore: Callable[[], None] | None = None,
+        on_exit: Callable[[], None] | None = None,
+        menu_items_provider: Callable[[], list[tuple[str, Callable[[], None]]]] | None = None,
+        labels_provider: Callable[[], tuple[str, str]] | None = None,
+    ) -> None:
+        self.tooltip_text: str = tooltip_text[:127]
+        self._on_restore = on_restore
+        self._on_exit = on_exit
+        self._menu_items_provider = menu_items_provider
+        self._labels_provider = labels_provider
+        self._hwnd: int = 0
+        self._uid: int = 1
+        self._hicon: int = 0
+        self._owns_hicon: bool = False
+        self._added: bool = False
+        self._taskbar_created_msg: int = register_window_message("TaskbarCreated")
+
+    @property
+    def active(self) -> bool:
+        """Return ``True`` if the tray icon is currently registered with Explorer."""
+        return self._added and bool(self._hwnd)
+
+    @property
+    def taskbar_created_msg(self) -> int:
+        """Win32 ``TaskbarCreated`` message ID used to re-add the icon if Explorer restarts."""
+        return self._taskbar_created_msg
+
+    def _resolve_hicon(self, hicon: int) -> int:
+        if hicon:
+            return int(hicon)
+        if self._hicon:
+            return self._hicon
+        generated = _make_default_tray_hicon()
+        if generated:
+            self._hicon = generated
+            self._owns_hicon = True
+            return generated
+        try:
+            user32 = ctypes.windll.user32
+            user32.LoadIconW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR]
+            user32.LoadIconW.restype = wintypes.HICON
+            return int(user32.LoadIconW(None, ctypes.cast(ctypes.c_void_p(_IDI_APPLICATION), wintypes.LPCWSTR)) or 0)
+        except Exception:
+            return 0
+
+    def _make_nid(self, hicon: int) -> _NOTIFYICONDATAW:
+        nid = _NOTIFYICONDATAW()
+        nid.cbSize = ctypes.sizeof(_NOTIFYICONDATAW)
+        nid.hWnd = wintypes.HWND(self._hwnd)
+        nid.uID = self._uid
+        nid.uFlags = _NIF_MESSAGE | _NIF_ICON | _NIF_TIP
+        nid.uCallbackMessage = WM_TRAYICON
+        nid.hIcon = wintypes.HICON(hicon)
+        nid.szTip = self.tooltip_text[:127]
+        return nid
+
+    def install(self, hwnd: int, hicon: int = 0, tooltip_text: str | None = None) -> bool:
+        """Register (or update) the tray icon attached to ``hwnd``."""
+        if not _IS_WIN or not hwnd:
+            return False
+        if tooltip_text is not None:
+            self.tooltip_text = tooltip_text[:127]
+        self._hwnd = int(hwnd)
+        resolved = self._resolve_hicon(hicon)
+        if hicon and self._owns_hicon and self._hicon and self._hicon != hicon:
+            destroy_icons([self._hicon])
+            self._owns_hicon = False
+        self._hicon = resolved
+        try:
+            shell32 = ctypes.windll.shell32
+            shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(_NOTIFYICONDATAW)]
+            shell32.Shell_NotifyIconW.restype = wintypes.BOOL
+            nid = self._make_nid(resolved)
+            op = _NIM_MODIFY if self._added else _NIM_ADD
+            ok = bool(shell32.Shell_NotifyIconW(op, ctypes.byref(nid)))
+            if not ok and op == _NIM_MODIFY:
+                ok = bool(shell32.Shell_NotifyIconW(_NIM_ADD, ctypes.byref(nid)))
+            self._added = ok
+            return ok
+        except Exception:
+            return False
+
+    def set_tooltip(self, text: str) -> None:
+        """Update the hover tooltip text of the tray icon."""
+        self.tooltip_text = (text or "")[:127]
+        if self._added and self._hwnd:
+            self.install(self._hwnd, self._hicon, self.tooltip_text)
+
+    def handle_taskbar_created(self, _hwnd: int, _wparam: int, _lparam: int) -> int | None:
+        """Re-register the tray icon if Windows Explorer restarts."""
+        if self._added and self._hwnd:
+            self._added = False
+            self.install(self._hwnd, self._hicon, self.tooltip_text)
+        return None
+
+    def handle_tray_message(self, hwnd: int, _wparam: int, lparam: int) -> int | None:
+        """Win32 message handler for ``WM_TRAYICON``."""
+        ev = int(lparam) & 0xFFFF
+        if ev in (_WM_LBUTTONUP, _WM_LBUTTONDBLCLK):
+            if self._on_restore is not None:
+                self._on_restore()
+            return 0
+        if ev in (_WM_RBUTTONUP, _WM_CONTEXTMENU):
+            self._show_context_menu(hwnd)
+            return 0
+        return None
+
+    def _show_context_menu(self, hwnd: int) -> None:
+        if not _IS_WIN or not hwnd:
+            return
+        try:
+            user32 = ctypes.windll.user32
+            user32.CreatePopupMenu.restype = wintypes.HMENU
+            user32.AppendMenuW.argtypes = [wintypes.HMENU, wintypes.UINT, ctypes.c_size_t, wintypes.LPCWSTR]
+            user32.AppendMenuW.restype = wintypes.BOOL
+            user32.TrackPopupMenu.argtypes = [
+                wintypes.HMENU, wintypes.UINT, ctypes.c_int, ctypes.c_int,
+                ctypes.c_int, wintypes.HWND, ctypes.c_void_p,
+            ]
+            user32.TrackPopupMenu.restype = wintypes.BOOL
+            user32.DestroyMenu.argtypes = [wintypes.HMENU]
+            user32.DestroyMenu.restype = wintypes.BOOL
+            user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            user32.PostMessageW.restype = wintypes.BOOL
+
+            hmenu = user32.CreatePopupMenu()
+            if not hmenu:
+                return
+
+            show_lbl, exit_lbl = ("显示窗口", "退出")
+            if self._labels_provider is not None:
+                try:
+                    show_lbl, exit_lbl = self._labels_provider()
+                except Exception:
+                    pass
+
+            actions: dict[int, Callable[[], None]] = {}
+            cmd_id = 1001
+
+            user32.AppendMenuW(hmenu, _MF_STRING, cmd_id, show_lbl)
+            if self._on_restore is not None:
+                actions[cmd_id] = self._on_restore
+            cmd_id += 1
+
+            custom_items: list[tuple[str, Callable[[], None]]] = []
+            if self._menu_items_provider is not None:
+                try:
+                    custom_items = list(self._menu_items_provider() or [])
+                except Exception:
+                    custom_items = []
+
+            if custom_items:
+                user32.AppendMenuW(hmenu, _MF_SEPARATOR, 0, None)
+                for lbl, cb in custom_items:
+                    if lbl == "-":
+                        user32.AppendMenuW(hmenu, _MF_SEPARATOR, 0, None)
+                    else:
+                        user32.AppendMenuW(hmenu, _MF_STRING, cmd_id, str(lbl))
+                        if cb is not None:
+                            actions[cmd_id] = cb
+                        cmd_id += 1
+
+            user32.AppendMenuW(hmenu, _MF_SEPARATOR, 0, None)
+            user32.AppendMenuW(hmenu, _MF_STRING, cmd_id, exit_lbl)
+            if self._on_exit is not None:
+                actions[cmd_id] = self._on_exit
+
+            pt = wintypes.POINT()
+            user32.GetCursorPos(ctypes.byref(pt))
+            user32.SetForegroundWindow(wintypes.HWND(hwnd))
+            selected = int(
+                user32.TrackPopupMenu(
+                    hmenu,
+                    _TPM_LEFTALIGN | _TPM_RIGHTBUTTON | _TPM_RETURNCMD | _TPM_NONOTIFY,
+                    pt.x,
+                    pt.y,
+                    0,
+                    wintypes.HWND(hwnd),
+                    None,
+                )
+            )
+            user32.PostMessageW(wintypes.HWND(hwnd), _WM_NULL, 0, 0)
+            user32.DestroyMenu(hmenu)
+
+            cb = actions.get(selected)
+            if cb is not None:
+                cb()
+        except Exception:
+            pass
+
+    def destroy(self) -> None:
+        """Remove the tray icon from Windows Explorer and release any generated HICON."""
+        if _IS_WIN and self._added and self._hwnd:
+            try:
+                shell32 = ctypes.windll.shell32
+                shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(_NOTIFYICONDATAW)]
+                shell32.Shell_NotifyIconW.restype = wintypes.BOOL
+                nid = _NOTIFYICONDATAW()
+                nid.cbSize = ctypes.sizeof(_NOTIFYICONDATAW)
+                nid.hWnd = wintypes.HWND(self._hwnd)
+                nid.uID = self._uid
+                shell32.Shell_NotifyIconW(_NIM_DELETE, ctypes.byref(nid))
+            except Exception:
+                pass
+        self._added = False
+        if self._owns_hicon and self._hicon:
+            destroy_icons([self._hicon])
+            self._hicon = 0
+            self._owns_hicon = False
+        self._hwnd = 0

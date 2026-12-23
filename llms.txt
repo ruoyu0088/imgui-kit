@@ -91,6 +91,10 @@ class DesktopApp:
         ini_filename: str = "",
         show_theme_button: bool = True,
         show_font_button: bool = True,
+        single_instance: bool = False,                # Win32 mutex; relaunch restores existing window
+        minimize_to_tray: bool = False,               # Hide to system tray on minimize (implies single_instance=True)
+        close_to_tray: bool = False,                  # Hide to system tray on Close button (implies single_instance=True)
+        tray_tooltip: str | None = None,              # Hover tooltip for the system tray icon
     )
 ```
 
@@ -107,6 +111,7 @@ class DesktopApp:
 - `self.open_theme_popup()` — open topbar theme picker
 - `self.toast(message: str, tone: "info"|"ok"|"warn"|"err" = "info", *, duration: float = 3.0, title: str = "") -> int`
 - `self.save_settings()` / `self.request_exit()`
+- `self.hide_to_tray() -> bool` / `self.restore_from_tray()` / `self.is_in_tray` / `self.set_minimize_to_tray(enabled)` / `self.set_close_to_tray(enabled)`
 - `self.run(*, hidden=False, smoke_frames=0, force_theme=None, on_frame=None)`
 
 **Overridable subclass hooks**:
@@ -118,6 +123,8 @@ class DesktopApp:
 - `render_modals() -> None` — modals (`MessageDialog`, `ModalDialog`, `ProgressModal`, `ShortcutDialog`, `CommandPalette`)
 - `is_busy() -> bool` — return `True` while animating/working to boost from `fps_idle` to `fps_max`
 - `on_post_init()`, `on_pre_new_frame()`, `on_theme_changed(theme)`, `on_fonts_reloaded()`, `on_settings_save()`, `on_before_exit()`
+- `on_second_instance()` — called on the UI thread when a second launch wakes and restores this window
+- `on_tray_menu_items() -> list[tuple[str, Callable[[], None]]]` — optional custom entries in the system tray right-click menu (use `("-", None)` for separators)
 
 ---
 

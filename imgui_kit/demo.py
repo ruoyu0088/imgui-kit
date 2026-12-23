@@ -194,7 +194,14 @@ def _make_procedural_rgba(pattern: str, w: int = 96, h: int = 96) -> bytes:
 class ImGuiKitDemoApp(DesktopApp):
     """Full-featured interactive showcase of every imgui-kit component."""
 
-    def __init__(self, *, initial_theme: str = "dark", initial_lang: str = "zh") -> None:
+    def __init__(
+        self,
+        *,
+        initial_theme: str = "dark",
+        initial_lang: str = "zh",
+        single_instance: bool = True,
+        minimize_to_tray: bool = True,
+    ) -> None:
         self._lang_idx = _LANG_CODES.index(initial_lang) if initial_lang in _LANG_CODES else 0
         self._compact_style = False
 
@@ -206,6 +213,9 @@ class ImGuiKitDemoApp(DesktopApp):
             min_size=(900, 600),
             default_theme=initial_theme,
             restore_geometry=False,
+            single_instance=single_instance,
+            minimize_to_tray=minimize_to_tray,
+            tray_tooltip=f"imgui-kit v{__version__} Showcase",
         )
 
         # ---- State ----
@@ -846,6 +856,24 @@ class ImGuiKitDemoApp(DesktopApp):
         self.console.append(f"CodeEditor saved ({self.editor.language}, {lines} lines).", "ok")
 
     # ---- Sub-renderers ----
+    def on_second_instance(self) -> None:
+        msg = self._t(
+            "检测到再次启动，已恢复当前窗口（单例模式）",
+            "Second launch detected — restored existing instance.",
+            "二重起動を検出しました。既存ウィンドウを復元しました。",
+        )
+        self.console.append(msg, "ok")
+        self.toast(msg, "info", title="Single Instance")
+
+    def on_tray_menu_items(self) -> list[tuple[str, Any]]:
+        next_theme = "light" if self.theme.is_dark else "dark"
+        lbl = self._t(
+            f"切换主题 ({next_theme})",
+            f"Switch Theme ({next_theme})",
+            f"テーマ切替 ({next_theme})",
+        )
+        return [(lbl, lambda: self.request_theme(next_theme))]
+
     def _render_quick_menu(self) -> None:
         if imgui.menu_item_simple(self._t("打开信息弹窗", "Show Info Dialog", "情報ダイアログを表示")):
             self.msg.info("imgui-kit", f"Running imgui-kit v{__version__} with 12 global themes!")
@@ -905,6 +933,23 @@ class ImGuiKitDemoApp(DesktopApp):
                 self.cmd_palette.open()
             if imgui.button(self._t("弹出 Toast 通知", "Show Toast", "トースト通知"), ImVec2(-1, 0)):
                 self.toast(self._t("操作已完成 (ToastManager)", "Action completed!", "操作が完了しました"), "ok", title="imgui-kit")
+            imgui.spacing()
+            imgui.separator()
+            imgui.spacing()
+            imgui.text_colored(self.theme.text_muted, self._t("系统托盘与单例", "Tray & Single Instance", "トレイと単一インスタンス"))
+            ch_tray, new_tray = imgui.checkbox(
+                self._t("最小化到托盘", "Minimize to Tray", "トレイに最小化"),
+                self.minimize_to_tray,
+            )
+            if ch_tray:
+                self.set_minimize_to_tray(new_tray)
+                self.console.append(f"minimize_to_tray -> {self.minimize_to_tray} (single_instance={self.single_instance})", "info")
+            if imgui.button(self._t("立即隐藏到托盘", "Hide to Tray Now", "今すぐトレイに隠す"), ImVec2(-1, 0)):
+                if not self.minimize_to_tray:
+                    self.set_minimize_to_tray(True)
+                self.hide_to_tray()
+            if self.single_instance:
+                StatusBadge(self._t("单例模式已启用", "Single Instance ON", "単一インスタンス ON"), tone="ok").render()
 
     def _render_widgets_tab(self) -> None:
         with Card("##card_inputs", self._t("路径选择 (PathPicker) 与步进器 (int_stepper)", "PathPicker & int_stepper", "PathPicker と int_stepper")):
@@ -1140,9 +1185,20 @@ class ImGuiKitDemoApp(DesktopApp):
             self.preview.render()
 
 
-def run_demo(*, theme: str = "dark", lang: str = "zh") -> None:
+def run_demo(
+    *,
+    theme: str = "dark",
+    lang: str = "zh",
+    single_instance: bool = True,
+    minimize_to_tray: bool = True,
+) -> None:
     """Launch the interactive imgui-kit showcase application."""
-    ImGuiKitDemoApp(initial_theme=theme, initial_lang=lang).run()
+    ImGuiKitDemoApp(
+        initial_theme=theme,
+        initial_lang=lang,
+        single_instance=single_instance,
+        minimize_to_tray=minimize_to_tray,
+    ).run()
 
 
 def main() -> None:
@@ -1150,8 +1206,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Interactive showcase for imgui-kit.")
     parser.add_argument("--theme", default="dark", help="Initial theme name (e.g. dark, light, nord, dracula)")
     parser.add_argument("--lang", default="zh", choices=_LANG_CODES, help="Initial UI language (zh, en, ja)")
+    parser.add_argument("--no-tray", action="store_true", help="Disable minimize-to-tray in the demo")
+    parser.add_argument("--no-single-instance", action="store_true", help="Disable single-instance guard (ignored unless --no-tray is also set)")
     args = parser.parse_args()
-    run_demo(theme=args.theme, lang=args.lang)
+    run_demo(
+        theme=args.theme,
+        lang=args.lang,
+        single_instance=not args.no_single_instance,
+        minimize_to_tray=not args.no_tray,
+    )
 
 
 if __name__ == "__main__":

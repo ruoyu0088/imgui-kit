@@ -388,6 +388,8 @@ Override any of these hooks on your `DesktopApp` subclass:
 | `on_fonts_reloaded()` | Right after a live font reload completes. |
 | `on_settings_save()` | Right before `self.settings.save()` writes to disk. |
 | `on_before_exit()` | On shutdown before textures/icons/Win32 subclass are cleaned up. |
+| `on_second_instance()` | On the UI thread when a second launch restores the existing window (`single_instance=True` or `minimize_to_tray=True`). |
+| `on_tray_menu_items()` | Return extra `(label, callback)` entries for the native Win32 system tray context menu. |
 | `is_busy()` | Return `True` while background work/animations need full `fps_max` instead of idle FPS. |
 | `render_body()` | Main application body below the integrated topbar. |
 | `render_modals()` | Render app-specific popups and modal dialogs. |
