@@ -819,6 +819,7 @@ class NativeFramelessWindow:
 # Single-Instance Guard (Win32 Named Mutex + Registered Broadcast Message)
 # ---------------------------------------------------------------------------
 _ERROR_ALREADY_EXISTS = 183
+_SYNCHRONIZE = 0x00100000
 _HWND_BROADCAST = 0xFFFF
 _ASFW_ANY = -1
 
@@ -941,6 +942,36 @@ class SingleInstanceGuard:
                 pass
             self._mutex_handle = 0
         self._acquired = False
+
+
+def activate_existing_instance(app_id: str, window_title: str = "") -> bool:
+    """Probe whether an instance of ``app_id`` is already running and wake it without holding a lock.
+
+    Uses ``OpenMutexW`` (read-only probe) so calling this before importing
+    ``imgui_kit`` / ``imgui_bundle`` never conflicts with ``DesktopApp`` later
+    acquiring the same single-instance mutex in the primary process.
+
+    Returns ``True`` if an existing instance was detected and signaled to
+    restore/focus, or ``False`` if no running instance was found.
+    """
+    if not _IS_WIN or not app_id:
+        return False
+    guard = SingleInstanceGuard(app_id)
+    try:
+        k32 = ctypes.windll.kernel32
+        k32.OpenMutexW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+        k32.OpenMutexW.restype = wintypes.HANDLE
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        k32.CloseHandle.restype = wintypes.BOOL
+
+        handle = k32.OpenMutexW(_SYNCHRONIZE, False, guard.mutex_name)
+        if not handle:
+            return False
+        k32.CloseHandle(handle)
+        guard.notify_existing(window_title=window_title)
+        return True
+    except Exception:
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -1290,3 +1321,15 @@ class SystemTrayIcon:
             self._hicon = 0
             self._owns_hicon = False
         self._hwnd = 0
+
+
+if __name__ == "__main__":
+    import argparse
+
+    _parser = argparse.ArgumentParser(
+        description="Lightweight Win32 single-instance wake helper (runs without importing imgui_kit/__init__.py)."
+    )
+    _parser.add_argument("--activate", required=True, metavar="APP_ID", help="Target DesktopApp app_id to probe and wake")
+    _parser.add_argument("--title", default="", help="Optional OS window_title fallback for FindWindowW")
+    _args = _parser.parse_args()
+    raise SystemExit(0 if activate_existing_instance(_args.activate, window_title=_args.title) else 1)

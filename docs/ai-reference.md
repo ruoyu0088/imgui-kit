@@ -36,7 +36,7 @@ from imgui_kit import (
     __version__,
     # Shell & infra
     DesktopApp, AppSettings, default_settings_path,
-    SingleInstanceGuard, SystemTrayIcon,
+    SingleInstanceGuard, SystemTrayIcon, activate_existing_instance,
     FontManager, FontEntry, NativeFileDialogManager, GLTexture,
     run_screenshot_test, save_rgba_png,
     # Signals
@@ -126,6 +126,42 @@ class DesktopApp:
 - `on_post_init()`, `on_pre_new_frame()`, `on_theme_changed(theme)`, `on_fonts_reloaded()`, `on_settings_save()`, `on_before_exit()`
 - `on_second_instance()` — called on the UI thread when a second launch wakes and restores this window
 - `on_tray_menu_items() -> list[tuple[str, Callable[[], None]]]` — optional custom entries in the system tray right-click menu (use `("-", None)` for separators)
+
+### 3.1 Fast Single-Instance Wake (Bypassing `imgui_kit/__init__.py`)
+
+Importing `imgui_kit` (or even `import imgui_kit.win32`) executes `imgui_kit/__init__.py` and eagerly loads `imgui_bundle` (~400ms). For near-instant relaunch wake-up (~130ms, stdlib + `ctypes` only), load `win32.py` directly **before** importing `imgui_kit` and call `activate_existing_instance(app_id, window_title)` — it uses a read-only `OpenMutexW` probe so it never conflicts with `DesktopApp`'s own mutex lock when no instance is running:
+
+```python
+import importlib.util
+from pathlib import Path
+
+
+def fast_wake_if_running(app_id: str, window_title: str = "") -> bool:
+    """Wake an existing instance without importing imgui_kit/__init__.py or imgui_bundle."""
+    spec = importlib.util.find_spec("imgui_kit")
+    if not spec or not spec.submodule_search_locations:
+        return False
+    win32_path = Path(spec.submodule_search_locations[0]) / "win32.py"
+    w_spec = importlib.util.spec_from_file_location("_imgui_kit_win32", win32_path)
+    if w_spec is None or w_spec.loader is None:
+        return False
+    mod = importlib.util.module_from_spec(w_spec)
+    w_spec.loader.exec_module(mod)
+    return bool(mod.activate_existing_instance(app_id, window_title=window_title))
+
+
+def main() -> None:
+    if fast_wake_if_running("MyOrg.MyApp", window_title="My App"):
+        return  # Existing instance restored & focused; exit immediately without loading imgui_bundle
+    from my_app import MyApp
+    MyApp().run()
+```
+
+You can also invoke `win32.py` directly as a standalone CLI script (e.g. from `.bat`/launcher scripts):
+```bash
+python path/to/imgui_kit/win32.py --activate MyOrg.MyApp --title "My App"
+# Exit code 0 = existing instance found & woken; 1 = no running instance
+```
 
 ---
 

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import tempfile
 import unittest
 import uuid
 from pathlib import Path
 
-from imgui_kit import DesktopApp, SingleInstanceGuard, SystemTrayIcon, destroy_icons
+from imgui_kit import DesktopApp, SingleInstanceGuard, SystemTrayIcon, activate_existing_instance, destroy_icons
 from imgui_kit.win32 import _make_default_tray_hicon
 
 
@@ -88,6 +89,37 @@ class ShellFeaturesTests(unittest.TestCase):
         tray = SystemTrayIcon(tooltip_text="Test Tray")
         self.assertFalse(tray.active)
         tray.destroy()
+
+    @unittest.skipUnless(sys.platform == "win32", "Win32 OpenMutex test requires Windows")
+    def test_activate_existing_instance_readonly_probe_and_cli(self) -> None:
+        app_id = f"ImGuiKit.UnitTest.FastWake.{uuid.uuid4().hex}"
+        win32_path = Path(__file__).resolve().parents[1] / "imgui_kit" / "win32.py"
+
+        # 1. No running instance -> False, and does NOT hold the mutex
+        self.assertFalse(activate_existing_instance(app_id))
+        res_none = subprocess.run(
+            [sys.executable, str(win32_path), "--activate", app_id],
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(res_none.returncode, 1)
+
+        # 2. Primary instance acquires mutex without conflict -> probe returns True / exit code 0
+        guard = SingleInstanceGuard(app_id)
+        try:
+            self.assertTrue(guard.acquire())
+            self.assertTrue(activate_existing_instance(app_id))
+            res_hit = subprocess.run(
+                [sys.executable, str(win32_path), "--activate", app_id],
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(res_hit.returncode, 0)
+        finally:
+            guard.release()
+
+        # 3. After release -> False again
+        self.assertFalse(activate_existing_instance(app_id))
 
 
 if __name__ == "__main__":
