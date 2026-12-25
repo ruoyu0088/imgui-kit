@@ -18,8 +18,11 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
 import time
 from typing import Any, Callable, Mapping
+
+_IS_WIN = sys.platform == "win32"
 
 from imgui_bundle import hello_imgui, imgui, immapp
 
@@ -314,6 +317,7 @@ class DesktopApp:
             self._single_instance_guard = SingleInstanceGuard(self.app_id)
         if self._single_instance_guard.is_primary:
             return True
+        self._single_instance_guard.set_on_activate(self._handle_posix_activate)
         ok = self._single_instance_guard.acquire()
         if ok and self._native_frameless.active and self._single_instance_guard.activate_message_id:
             self._native_frameless.set_message_handler(
@@ -321,6 +325,9 @@ class DesktopApp:
                 self._handle_activate_message,
             )
         return ok
+
+    def _handle_posix_activate(self) -> None:
+        self._second_instance_pending = True
 
     def _release_single_instance(self) -> None:
         if self._single_instance_guard is not None:
@@ -586,7 +593,7 @@ class DesktopApp:
         self.fonts.render_modal(on_applied=lambda: (None if self._hidden else self.save_settings()))
         self.render_modals()
         self.toasts.render(theme=self.theme)
-        if not self._native_frameless.active:
+        if _IS_WIN and not self._web_only_active and not self._native_frameless.active:
             self._handle_borderless_edge_resize(vp)
 
         imgui.end()
@@ -616,7 +623,7 @@ class DesktopApp:
             right_items_w += w_theme + 6.0
         if self.show_font_button:
             right_items_w += w_font
-        show_win_controls = not self._web_only_active
+        show_win_controls = _IS_WIN and not self._web_only_active
         win_controls_w = (sep_gap + w_win_btn * 2.0 + w_close_btn + win_gap * 2.0) if show_win_controls else 0.0
         total_r = right_items_w + win_controls_w
         right_x = imgui.get_window_width() - style.window_padding.x - total_r
@@ -985,8 +992,8 @@ class DesktopApp:
         rp.app_window_params.window_geometry.size = (w, h)
         rp.app_window_params.window_geometry.size_auto = False
 
-        # Strictly verified Win11 borderless config
-        rp.app_window_params.borderless = True
+        # Win11 borderless frameless shell on Windows; native OS titlebar on Linux/macOS
+        rp.app_window_params.borderless = _IS_WIN
         rp.app_window_params.borderless_movable = False
         rp.app_window_params.borderless_resizable = False
         rp.app_window_params.borderless_closable = False

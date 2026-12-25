@@ -91,7 +91,10 @@ class DataGridTests(unittest.TestCase):
         self.assertEqual(grid.column_names, ["k", "n"])
 
     def test_pandas_dataframe(self) -> None:
-        import pandas as pd
+        try:
+            import pandas as pd
+        except ImportError:
+            self.skipTest("pandas not installed")
 
         df = pd.DataFrame(
             {"pkg": ["numpy", "polars"], "ver": [2, 1], "mb": [15.5, 42.0]},
@@ -110,7 +113,10 @@ class DataGridTests(unittest.TestCase):
         self.assertEqual(grid._adapter.get_row(0), {"pkg": "numpy", "ver": 3, "mb": 15.5})
 
     def test_polars_dataframe_immutable_edit(self) -> None:
-        import polars as pl
+        try:
+            import polars as pl
+        except ImportError:
+            self.skipTest("polars not installed")
 
         df = pl.DataFrame({"city": ["Tokyo", "Osaka"], "pop": [1400, 275], "active": [True, False]})
         grid = DataGrid("##dg_pl", df, editable=True)
@@ -169,8 +175,11 @@ for mod in ("numpy", "pandas", "polars"):
         res = subprocess.run([sys.executable, "-c", code_plain], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, msg=res.stderr)
 
+        import importlib.util
+
         # 2. Polars DataFrame must ONLY import polars (not pandas or numpy)
-        code_polars = """
+        if importlib.util.find_spec("polars") is not None:
+            code_polars = """
 import sys
 import polars as pl
 from imgui_kit import DataGrid
@@ -181,11 +190,12 @@ assert "polars" in sys.modules
 assert "pandas" not in sys.modules, "pandas should not be imported for polars!"
 assert "numpy" not in sys.modules, "numpy should not be imported for polars!"
 """
-        res = subprocess.run([sys.executable, "-c", code_polars], capture_output=True, text=True)
-        self.assertEqual(res.returncode, 0, msg=res.stderr)
+            res = subprocess.run([sys.executable, "-c", code_polars], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
 
         # 3. Numpy structured array must NOT import pandas or polars
-        code_numpy = """
+        if importlib.util.find_spec("numpy") is not None:
+            code_numpy = """
 import sys
 import numpy as np
 from imgui_kit import DataGrid
@@ -197,11 +207,12 @@ assert "numpy" in sys.modules
 assert "pandas" not in sys.modules, "pandas should not be imported for numpy!"
 assert "polars" not in sys.modules, "polars should not be imported for numpy!"
 """
-        res = subprocess.run([sys.executable, "-c", code_numpy], capture_output=True, text=True)
-        self.assertEqual(res.returncode, 0, msg=res.stderr)
+            res = subprocess.run([sys.executable, "-c", code_numpy], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
 
         # 4. Pandas DataFrame must NOT import polars
-        code_pandas = """
+        if importlib.util.find_spec("pandas") is not None:
+            code_pandas = """
 import sys
 import pandas as pd
 from imgui_kit import DataGrid
@@ -211,8 +222,8 @@ assert g.data_kind == "pandas" and g.row_count == 2
 assert "pandas" in sys.modules
 assert "polars" not in sys.modules, "polars should not be imported for pandas!"
 """
-        res = subprocess.run([sys.executable, "-c", code_pandas], capture_output=True, text=True)
-        self.assertEqual(res.returncode, 0, msg=res.stderr)
+            res = subprocess.run([sys.executable, "-c", code_pandas], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
 
 
 if __name__ == "__main__":

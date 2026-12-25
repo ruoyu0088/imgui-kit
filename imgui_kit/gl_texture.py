@@ -12,9 +12,20 @@ Also supports optional WebGL2 remote mirroring and pure-headless virtual texture
 from __future__ import annotations
 
 import ctypes
+import ctypes.util
+import sys
 from typing import Callable
 
 from .win32 import decode_image_rgba
+
+
+def _load_opengl_lib():
+    if sys.platform == "win32":
+        return ctypes.windll.opengl32
+    if sys.platform == "darwin":
+        return ctypes.CDLL("/System/Library/Frameworks/OpenGL.framework/OpenGL")
+    lib_name = ctypes.util.find_library("GL") or "libGL.so.1"
+    return ctypes.CDLL(lib_name)
 
 _GL_TEXTURE_2D = 0x0DE1
 _GL_RGBA = 0x1908
@@ -83,7 +94,7 @@ class GLTexture:
             _next_virtual_id += 1
             return
 
-        self._gl = ctypes.windll.opengl32
+        self._gl = _load_opengl_lib()
         self._gl.glGenTextures.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_uint)]
         self._gl.glDeleteTextures.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_uint)]
         self._gl.glBindTexture.argtypes = [ctypes.c_uint, ctypes.c_uint]

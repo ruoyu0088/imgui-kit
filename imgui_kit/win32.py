@@ -14,14 +14,21 @@ Key guarantees (strictly verified on Windows 11):
 from __future__ import annotations
 
 import ctypes
-from ctypes import wintypes
 import hashlib
 import os
 import re
+import socket
 import sys
+import tempfile
+import threading
 from typing import Callable
 
 _IS_WIN = sys.platform == "win32"
+
+if _IS_WIN:
+    from ctypes import wintypes
+else:
+    wintypes = None  # type: ignore[assignment]
 
 _WM_SETICON = 0x0080
 _ICON_SMALL = 0
@@ -50,37 +57,36 @@ _BI_RGB = 0
 _DIB_RGB_COLORS = 0
 
 
-class _BITMAPINFOHEADER(ctypes.Structure):
-    _fields_ = [
-        ("biSize", wintypes.DWORD),
-        ("biWidth", wintypes.LONG),
-        ("biHeight", wintypes.LONG),
-        ("biPlanes", wintypes.WORD),
-        ("biBitCount", wintypes.WORD),
-        ("biCompression", wintypes.DWORD),
-        ("biSizeImage", wintypes.DWORD),
-        ("biXPelsPerMeter", wintypes.LONG),
-        ("biYPelsPerMeter", wintypes.LONG),
-        ("biClrUsed", wintypes.DWORD),
-        ("biClrImportant", wintypes.DWORD),
-    ]
+if _IS_WIN:
+    class _BITMAPINFOHEADER(ctypes.Structure):
+        _fields_ = [
+            ("biSize", wintypes.DWORD),
+            ("biWidth", wintypes.LONG),
+            ("biHeight", wintypes.LONG),
+            ("biPlanes", wintypes.WORD),
+            ("biBitCount", wintypes.WORD),
+            ("biCompression", wintypes.DWORD),
+            ("biSizeImage", wintypes.DWORD),
+            ("biXPelsPerMeter", wintypes.LONG),
+            ("biYPelsPerMeter", wintypes.LONG),
+            ("biClrUsed", wintypes.DWORD),
+            ("biClrImportant", wintypes.DWORD),
+        ]
 
+    class _BITMAPINFO(ctypes.Structure):
+        _fields_ = [
+            ("bmiHeader", _BITMAPINFOHEADER),
+            ("bmiColors", wintypes.DWORD * 3),
+        ]
 
-class _BITMAPINFO(ctypes.Structure):
-    _fields_ = [
-        ("bmiHeader", _BITMAPINFOHEADER),
-        ("bmiColors", wintypes.DWORD * 3),
-    ]
-
-
-class _ICONINFO(ctypes.Structure):
-    _fields_ = [
-        ("fIcon", wintypes.BOOL),
-        ("xHotspot", wintypes.DWORD),
-        ("yHotspot", wintypes.DWORD),
-        ("hbmMask", wintypes.HBITMAP),
-        ("hbmColor", wintypes.HBITMAP),
-    ]
+    class _ICONINFO(ctypes.Structure):
+        _fields_ = [
+            ("fIcon", wintypes.BOOL),
+            ("xHotspot", wintypes.DWORD),
+            ("yHotspot", wintypes.DWORD),
+            ("hbmMask", wintypes.HBITMAP),
+            ("hbmColor", wintypes.HBITMAP),
+        ]
 
 
 def set_windows_app_id(app_id: str) -> None:
@@ -514,30 +520,29 @@ _WNDPROC_T = (
 )
 
 
-class _MARGINS(ctypes.Structure):
-    _fields_ = [
-        ("cxLeftWidth", ctypes.c_int),
-        ("cxRightWidth", ctypes.c_int),
-        ("cyTopHeight", ctypes.c_int),
-        ("cyBottomHeight", ctypes.c_int),
-    ]
+if _IS_WIN:
+    class _MARGINS(ctypes.Structure):
+        _fields_ = [
+            ("cxLeftWidth", ctypes.c_int),
+            ("cxRightWidth", ctypes.c_int),
+            ("cyTopHeight", ctypes.c_int),
+            ("cyBottomHeight", ctypes.c_int),
+        ]
 
+    class _NCCALCSIZE_PARAMS(ctypes.Structure):
+        _fields_ = [
+            ("rgrc", wintypes.RECT * 3),
+            ("lppos", ctypes.c_void_p),
+        ]
 
-class _NCCALCSIZE_PARAMS(ctypes.Structure):
-    _fields_ = [
-        ("rgrc", wintypes.RECT * 3),
-        ("lppos", ctypes.c_void_p),
-    ]
-
-
-class _MINMAXINFO(ctypes.Structure):
-    _fields_ = [
-        ("ptReserved", wintypes.POINT),
-        ("ptMaxSize", wintypes.POINT),
-        ("ptMaxPosition", wintypes.POINT),
-        ("ptMinTrackSize", wintypes.POINT),
-        ("ptMaxTrackSize", wintypes.POINT),
-    ]
+    class _MINMAXINFO(ctypes.Structure):
+        _fields_ = [
+            ("ptReserved", wintypes.POINT),
+            ("ptMaxSize", wintypes.POINT),
+            ("ptMaxPosition", wintypes.POINT),
+            ("ptMinTrackSize", wintypes.POINT),
+            ("ptMaxTrackSize", wintypes.POINT),
+        ]
 
 
 def apply_win11_dark_mode_border(hwnd: int, is_dark: bool) -> None:
@@ -846,9 +851,8 @@ def register_window_message(name: str) -> int:
 class SingleInstanceGuard:
     """Ensure only one instance of an ``app_id`` runs per user session.
 
-    Uses a Win32 ``Local\\`` named mutex together with a unique registered
-    window message so a second launch can wake up and restore the existing
-    instance even when it is hidden in the system tray.
+    - Windows: Win32 ``Local\\`` named mutex + registered broadcast message.
+    - Linux/POSIX: ``fcntl.flock`` lock file + Unix domain socket wake signal.
     """
 
     def __init__(self, app_id: str) -> None:
@@ -859,22 +863,97 @@ class SingleInstanceGuard:
         self.activate_message_id: int = register_window_message(self.message_name)
         self._mutex_handle: int = 0
         self._acquired: bool = False
+        # POSIX lock + wake socket
+        uid = getattr(os, "getuid", lambda: 0)()
+        base_dir = tempfile.gettempdir()
+        self._posix_lock_path: str = os.path.join(base_dir, f"imgui_kit.single.{uid}.{safe}.lock")
+        self._posix_sock_path: str = os.path.join(base_dir, f"imgui_kit.single.{uid}.{safe}.sock")
+        self._posix_lock_fd: int | None = None
+        self._posix_sock: socket.socket | None = None
+        self._posix_stop: threading.Event = threading.Event()
+        self._posix_thread: threading.Thread | None = None
+        self._on_activate: Callable[[], None] | None = None
 
     @property
     def is_primary(self) -> bool:
-        """Return ``True`` if this process currently holds the single-instance mutex."""
-        return self._acquired and bool(self._mutex_handle)
+        """Return ``True`` if this process currently holds the single-instance lock."""
+        if _IS_WIN:
+            return self._acquired and bool(self._mutex_handle)
+        return self._acquired and self._posix_lock_fd is not None
+
+    def set_on_activate(self, callback: Callable[[], None] | None) -> None:
+        """Register a callback invoked when a second instance signals wake-up (POSIX)."""
+        self._on_activate = callback
+
+    def _start_posix_listener(self) -> None:
+        if not hasattr(socket, "AF_UNIX") or self._posix_sock is not None:
+            return
+        try:
+            if os.path.exists(self._posix_sock_path):
+                os.unlink(self._posix_sock_path)
+            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            srv.bind(self._posix_sock_path)
+            srv.listen(4)
+            srv.settimeout(0.25)
+            self._posix_sock = srv
+            self._posix_stop.clear()
+
+            def _serve() -> None:
+                while not self._posix_stop.is_set():
+                    try:
+                        conn, _ = srv.accept()
+                    except socket.timeout:
+                        continue
+                    except OSError:
+                        break
+                    try:
+                        conn.recv(64)
+                    except Exception:
+                        pass
+                    finally:
+                        try:
+                            conn.close()
+                        except Exception:
+                            pass
+                    cb = self._on_activate
+                    if cb is not None:
+                        try:
+                            cb()
+                        except Exception:
+                            pass
+
+            self._posix_thread = threading.Thread(target=_serve, daemon=True)
+            self._posix_thread.start()
+        except Exception:
+            pass
 
     def acquire(self) -> bool:
         """Attempt to acquire the single-instance lock.
 
-        Returns ``True`` if this is the primary instance (or on non-Windows
-        platforms where the Win32 mutex is unavailable), and ``False`` if
+        Returns ``True`` if this is the primary instance, and ``False`` if
         another instance of the same ``app_id`` is already running.
         """
         if not _IS_WIN:
-            self._acquired = True
-            return True
+            if self._acquired and self._posix_lock_fd is not None:
+                return True
+            try:
+                import fcntl
+
+                fd = os.open(self._posix_lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except OSError:
+                    os.close(fd)
+                    self._acquired = False
+                    return False
+                self._posix_lock_fd = fd
+                self._acquired = True
+                self._start_posix_listener()
+                return True
+            except Exception:
+                self._acquired = True
+                return True
+
         if self._acquired and self._mutex_handle:
             return True
         try:
@@ -902,7 +981,18 @@ class SingleInstanceGuard:
 
     def notify_existing(self, window_title: str = "") -> bool:
         """Signal the already-running instance to restore and focus its window."""
-        if not _IS_WIN or not self.activate_message_id:
+        if not _IS_WIN:
+            if not hasattr(socket, "AF_UNIX") or not os.path.exists(self._posix_sock_path):
+                return False
+            try:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as cli:
+                    cli.settimeout(0.5)
+                    cli.connect(self._posix_sock_path)
+                    cli.sendall(b"ACTIVATE")
+                return True
+            except Exception:
+                return False
+        if not self.activate_message_id:
             return False
         try:
             user32 = ctypes.windll.user32
@@ -928,8 +1018,32 @@ class SingleInstanceGuard:
             return False
 
     def release(self) -> None:
-        """Release the Win32 mutex handle if held."""
+        """Release the single-instance lock (Win32 mutex or POSIX flock + socket)."""
         if not _IS_WIN:
+            self._posix_stop.set()
+            if self._posix_sock is not None:
+                try:
+                    self._posix_sock.close()
+                except Exception:
+                    pass
+                self._posix_sock = None
+            if os.path.exists(self._posix_sock_path):
+                try:
+                    os.unlink(self._posix_sock_path)
+                except OSError:
+                    pass
+            if self._posix_lock_fd is not None:
+                try:
+                    import fcntl
+
+                    fcntl.flock(self._posix_lock_fd, fcntl.LOCK_UN)
+                except Exception:
+                    pass
+                try:
+                    os.close(self._posix_lock_fd)
+                except OSError:
+                    pass
+                self._posix_lock_fd = None
             self._acquired = False
             return
         if self._mutex_handle:
@@ -947,16 +1061,17 @@ class SingleInstanceGuard:
 def activate_existing_instance(app_id: str, window_title: str = "") -> bool:
     """Probe whether an instance of ``app_id`` is already running and wake it without holding a lock.
 
-    Uses ``OpenMutexW`` (read-only probe) so calling this before importing
-    ``imgui_kit`` / ``imgui_bundle`` never conflicts with ``DesktopApp`` later
-    acquiring the same single-instance mutex in the primary process.
+    - Windows: read-only ``OpenMutexW`` probe + broadcast wake message.
+    - Linux/POSIX: connects to the existing Unix domain wake socket if present.
 
     Returns ``True`` if an existing instance was detected and signaled to
     restore/focus, or ``False`` if no running instance was found.
     """
-    if not _IS_WIN or not app_id:
+    if not app_id:
         return False
     guard = SingleInstanceGuard(app_id)
+    if not _IS_WIN:
+        return guard.notify_existing(window_title=window_title)
     try:
         k32 = ctypes.windll.kernel32
         k32.OpenMutexW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
@@ -1002,24 +1117,25 @@ _TPM_RETURNCMD = 0x0100
 _IDI_APPLICATION = 32512
 
 
-class _NOTIFYICONDATAW(ctypes.Structure):
-    _fields_ = [
-        ("cbSize", wintypes.DWORD),
-        ("hWnd", wintypes.HWND),
-        ("uID", wintypes.UINT),
-        ("uFlags", wintypes.UINT),
-        ("uCallbackMessage", wintypes.UINT),
-        ("hIcon", wintypes.HICON),
-        ("szTip", wintypes.WCHAR * 128),
-        ("dwState", wintypes.DWORD),
-        ("dwStateMask", wintypes.DWORD),
-        ("szInfo", wintypes.WCHAR * 256),
-        ("uTimeoutOrVersion", wintypes.UINT),
-        ("szInfoTitle", wintypes.WCHAR * 64),
-        ("dwInfoFlags", wintypes.DWORD),
-        ("guidItem", ctypes.c_byte * 16),
-        ("hBalloonIcon", wintypes.HICON),
-    ]
+if _IS_WIN:
+    class _NOTIFYICONDATAW(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("hWnd", wintypes.HWND),
+            ("uID", wintypes.UINT),
+            ("uFlags", wintypes.UINT),
+            ("uCallbackMessage", wintypes.UINT),
+            ("hIcon", wintypes.HICON),
+            ("szTip", wintypes.WCHAR * 128),
+            ("dwState", wintypes.DWORD),
+            ("dwStateMask", wintypes.DWORD),
+            ("szInfo", wintypes.WCHAR * 256),
+            ("uTimeoutOrVersion", wintypes.UINT),
+            ("szInfoTitle", wintypes.WCHAR * 64),
+            ("dwInfoFlags", wintypes.DWORD),
+            ("guidItem", ctypes.c_byte * 16),
+            ("hBalloonIcon", wintypes.HICON),
+        ]
 
 
 def _make_default_tray_hicon() -> int:

@@ -4,7 +4,7 @@ __version__ = "1.0.0"
 
 from .app import DesktopApp
 from .dialogs import NativeFileDialogManager
-from .fonts import FontEntry, FontManager, discover_windows_fonts
+from .fonts import FontEntry, FontManager, discover_system_fonts, discover_windows_fonts
 from .gl_texture import GLTexture
 from .settings import AppSettings, default_settings_path
 from .signals import Signal, clear_ui_signal_queue, drain_ui_signals
@@ -158,6 +158,7 @@ __all__ = [
     "NativeFileDialogManager",
     "FontEntry",
     "FontManager",
+    "discover_system_fonts",
     "discover_windows_fonts",
     "GLTexture",
     "AppSettings",

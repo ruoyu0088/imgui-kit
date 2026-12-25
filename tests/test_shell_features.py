@@ -58,14 +58,14 @@ class ShellFeaturesTests(unittest.TestCase):
         self.assertFalse(app.minimize_to_tray)
         self.assertTrue(app.single_instance)
 
-    @unittest.skipUnless(sys.platform == "win32", "Win32 mutex test requires Windows")
     def test_single_instance_guard_mutex_and_message_id(self) -> None:
         app_id = f"ImGuiKit.UnitTest.Single.{uuid.uuid4().hex}"
         g1 = SingleInstanceGuard(app_id)
         g2 = SingleInstanceGuard(app_id)
         try:
-            self.assertGreater(g1.activate_message_id, 0)
-            self.assertEqual(g1.activate_message_id, g2.activate_message_id)
+            if sys.platform == "win32":
+                self.assertGreater(g1.activate_message_id, 0)
+                self.assertEqual(g1.activate_message_id, g2.activate_message_id)
 
             self.assertTrue(g1.acquire())
             self.assertTrue(g1.is_primary)
@@ -90,12 +90,11 @@ class ShellFeaturesTests(unittest.TestCase):
         self.assertFalse(tray.active)
         tray.destroy()
 
-    @unittest.skipUnless(sys.platform == "win32", "Win32 OpenMutex test requires Windows")
     def test_activate_existing_instance_readonly_probe_and_cli(self) -> None:
         app_id = f"ImGuiKit.UnitTest.FastWake.{uuid.uuid4().hex}"
         win32_path = Path(__file__).resolve().parents[1] / "imgui_kit" / "win32.py"
 
-        # 1. No running instance -> False, and does NOT hold the mutex
+        # 1. No running instance -> False, and does NOT hold the lock
         self.assertFalse(activate_existing_instance(app_id))
         res_none = subprocess.run(
             [sys.executable, str(win32_path), "--activate", app_id],
@@ -104,7 +103,7 @@ class ShellFeaturesTests(unittest.TestCase):
         )
         self.assertEqual(res_none.returncode, 1)
 
-        # 2. Primary instance acquires mutex without conflict -> probe returns True / exit code 0
+        # 2. Primary instance acquires lock without conflict -> probe returns True / exit code 0
         guard = SingleInstanceGuard(app_id)
         try:
             self.assertTrue(guard.acquire())

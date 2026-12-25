@@ -14,6 +14,8 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import dataclass
 import os
+import subprocess
+import sys
 from typing import Callable
 
 from imgui_bundle import imgui, portable_file_dialogs as pfd
@@ -42,28 +44,54 @@ _MONO_HINTS = (
 )
 
 _CJK_FALLBACK_CANDIDATES = (
+    # Windows
     r"C:\Windows\Fonts\msyh.ttc",
     r"C:\Windows\Fonts\msyhbd.ttc",
     r"C:\Windows\Fonts\YuGothM.ttc",
     r"C:\Windows\Fonts\meiryo.ttc",
     r"C:\Windows\Fonts\simhei.ttf",
     r"C:\Windows\Fonts\simsun.ttc",
+    # Linux (Ubuntu / Debian / Arch / Fedora)
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+    "/usr/share/fonts/wenquanyi/wqy-microhei/wqy-microhei.ttc",
+    "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
 )
 
 _SYMBOL_FALLBACK_CANDIDATES = (
     r"C:\Windows\Fonts\seguisym.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 )
 
 _DEFAULT_UI_CANDIDATES = (
+    # Windows
     r"C:\Windows\Fonts\msyh.ttc",
     r"C:\Windows\Fonts\YuGothM.ttc",
     r"C:\Windows\Fonts\segoeui.ttf",
+    # Linux
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+    "/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/TTF/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
 )
 
 _DEFAULT_MONO_CANDIDATES = (
+    # Windows
     r"C:\Windows\Fonts\CascadiaMono.ttf",
     r"C:\Windows\Fonts\consola.ttf",
     r"C:\Windows\Fonts\lucon.ttf",
+    # Linux
+    "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf",
+    "/usr/share/fonts/truetype/ubuntu/UbuntuMono-R.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+    "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
 )
 
 
@@ -74,8 +102,8 @@ def _first_existing(paths: tuple[str, ...]) -> str:
     return ""
 
 
-def discover_windows_fonts() -> list[FontEntry]:
-    """Enumerate installed .ttf/.ttc/.otf fonts on Windows."""
+def discover_system_fonts() -> list[FontEntry]:
+    """Enumerate installed .ttf/.ttc/.otf fonts on Windows or Linux."""
     found: dict[str, FontEntry] = {}
     win_fonts_dir = r"C:\Windows\Fonts"
     local_fonts_dir = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts")
@@ -83,7 +111,7 @@ def discover_windows_fonts() -> list[FontEntry]:
     def _add(display_name: str, file_path: str):
         if not file_path:
             return
-        if not os.path.isabs(file_path):
+        if sys.platform == "win32" and not os.path.isabs(file_path):
             p1 = os.path.join(win_fonts_dir, file_path)
             p2 = os.path.join(local_fonts_dir, file_path)
             file_path = p1 if os.path.isfile(p1) else (p2 if os.path.isfile(p2) else "")
@@ -102,36 +130,78 @@ def discover_windows_fonts() -> list[FontEntry]:
         is_mono = any(h in low for h in _MONO_HINTS)
         found[key] = FontEntry(name=clean_name, path=file_path, is_mono=is_mono)
 
-    if winreg is not None:
-        reg_paths = [
-            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"),
-            (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"),
-        ]
-        for root_key, subkey in reg_paths:
-            try:
-                with winreg.OpenKey(root_key, subkey) as k:
-                    i = 0
-                    while True:
-                        try:
-                            val_name, val_data, _ = winreg.EnumValue(k, i)
-                            if isinstance(val_data, str):
-                                _add(val_name, val_data)
-                            i += 1
-                        except OSError:
-                            break
-            except OSError:
-                pass
+    if sys.platform == "win32":
+        if winreg is not None:
+            reg_paths = [
+                (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"),
+                (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"),
+            ]
+            for root_key, subkey in reg_paths:
+                try:
+                    with winreg.OpenKey(root_key, subkey) as k:
+                        i = 0
+                        while True:
+                            try:
+                                val_name, val_data, _ = winreg.EnumValue(k, i)
+                                if isinstance(val_data, str):
+                                    _add(val_name, val_data)
+                                i += 1
+                            except OSError:
+                                break
+                except OSError:
+                    pass
 
-    for d in (win_fonts_dir, local_fonts_dir):
-        if d and os.path.isdir(d):
-            try:
-                for fn in os.listdir(d):
-                    if os.path.splitext(fn)[1].lower() in (".ttf", ".ttc", ".otf"):
-                        _add(os.path.splitext(fn)[0], os.path.join(d, fn))
-            except OSError:
-                pass
+        for d in (win_fonts_dir, local_fonts_dir):
+            if d and os.path.isdir(d):
+                try:
+                    for fn in os.listdir(d):
+                        if os.path.splitext(fn)[1].lower() in (".ttf", ".ttc", ".otf"):
+                            _add(os.path.splitext(fn)[0], os.path.join(d, fn))
+                except OSError:
+                    pass
+    else:
+        # Prefer fontconfig (fc-list) on Linux/POSIX for accurate family names
+        try:
+            res = subprocess.run(
+                ["fc-list", "--format=%{family}\t%{file}\n"],
+                capture_output=True,
+                text=True,
+                timeout=3.0,
+                check=False,
+            )
+            if res.returncode == 0 and res.stdout:
+                for line in res.stdout.splitlines():
+                    if "\t" not in line:
+                        continue
+                    fam, fpath = line.split("\t", 1)
+                    primary_fam = fam.split(",", 1)[0].strip()
+                    _add(primary_fam, fpath.strip())
+        except Exception:
+            pass
+
+        # Fallback directory walk if fc-list is unavailable or returned nothing
+        if not found:
+            home = os.path.expanduser("~")
+            linux_dirs = (
+                "/usr/share/fonts",
+                "/usr/local/share/fonts",
+                os.path.join(home, ".local", "share", "fonts"),
+                os.path.join(home, ".fonts"),
+            )
+            for root_dir in linux_dirs:
+                if not os.path.isdir(root_dir):
+                    continue
+                for dirpath, _dirnames, filenames in os.walk(root_dir):
+                    for fn in filenames:
+                        if os.path.splitext(fn)[1].lower() in (".ttf", ".ttc", ".otf"):
+                            _add(os.path.splitext(fn)[0], os.path.join(dirpath, fn))
 
     return sorted(found.values(), key=lambda e: e.name.lower())
+
+
+def discover_windows_fonts() -> list[FontEntry]:
+    """Enumerate installed .ttf/.ttc/.otf fonts (cross-platform alias for ``discover_system_fonts``)."""
+    return discover_system_fonts()
 
 
 class FontManager:
