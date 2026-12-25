@@ -273,11 +273,13 @@ async function inflateZlib(u8) {{
 }}
 
 function layoutCanvas() {{
+  const dpr = window.devicePixelRatio || 1;
   if (mirrorMode) {{
     const vw = window.innerWidth, vh = window.innerHeight;
-    const scale = Math.min(vw / Math.max(1, lastDispW), vh / Math.max(1, lastDispH));
-    canvas.style.width = `${{Math.max(1, Math.floor(lastDispW * scale))}}px`;
-    canvas.style.height = `${{Math.max(1, Math.floor(lastDispH * scale))}}px`;
+    // Cap at 1:1 physical pixels (1/dpr in CSS px) so mirror mode stays razor-sharp without upscaling
+    const scale = Math.min(1 / dpr, vw / Math.max(1, lastDispW), vh / Math.max(1, lastDispH));
+    canvas.style.width = `${{Math.max(1, Math.round(lastDispW * scale))}}px`;
+    canvas.style.height = `${{Math.max(1, Math.round(lastDispH * scale))}}px`;
   }} else {{
     canvas.style.width = '100vw';
     canvas.style.height = '100vh';
@@ -479,7 +481,10 @@ function sendEv(obj) {{
 
 function sendResize() {{
   layoutCanvas();
-  sendEv({{ t: 'rs', w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio || 1 }});
+  const dpr = window.devicePixelRatio || 1;
+  const physW = Math.max(1, Math.round(window.innerWidth * dpr));
+  const physH = Math.max(1, Math.round(window.innerHeight * dpr));
+  sendEv({{ t: 'rs', w: physW, h: physH, dpr: 1 }});
 }}
 
 function connect() {{
