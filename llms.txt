@@ -92,6 +92,7 @@ class DesktopApp:
         ini_filename: str = "",
         show_theme_button: bool = True,
         show_font_button: bool = True,
+        borderless: bool = True,                      # Frameless shell (Win32 Aero Snap on Windows; GLFW borderless on Linux; False = OS titlebar)
         single_instance: bool = False,                # Win32 mutex; relaunch restores existing window
         minimize_to_tray: bool = False,               # Hide to system tray on minimize (implies single_instance=True)
         close_to_tray: bool = False,                  # Hide to system tray on Close button (implies single_instance=True)

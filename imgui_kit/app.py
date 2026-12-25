@@ -100,6 +100,7 @@ class DesktopApp:
         ini_filename: str = "",
         show_theme_button: bool = True,
         show_font_button: bool = True,
+        borderless: bool = True,
         single_instance: bool = False,
         minimize_to_tray: bool = False,
         close_to_tray: bool = False,
@@ -122,6 +123,7 @@ class DesktopApp:
         self.ini_filename = ini_filename
         self.show_theme_button = show_theme_button
         self.show_font_button = show_font_button
+        self.borderless: bool = bool(borderless)
         self.minimize_to_tray: bool = bool(minimize_to_tray)
         self.close_to_tray: bool = bool(close_to_tray)
         # Tray mode always implies single-instance so relaunching restores the hidden app
@@ -466,7 +468,7 @@ class DesktopApp:
             ico_path=self.ico_path,
             icon_handles_out=self._icon_handles,
         )
-        if self._hwnd and not self._native_frameless.active:
+        if self._hwnd and self.borderless and not self._native_frameless.active:
             self._native_frameless.install(self._hwnd, is_dark=self.theme.is_dark)
         if self._hwnd and self._native_frameless.active:
             self._native_frameless.set_on_minimize(self._handle_native_minimize)
@@ -593,7 +595,7 @@ class DesktopApp:
         self.fonts.render_modal(on_applied=lambda: (None if self._hidden else self.save_settings()))
         self.render_modals()
         self.toasts.render(theme=self.theme)
-        if _IS_WIN and not self._web_only_active and not self._native_frameless.active:
+        if _IS_WIN and self.borderless and not self._web_only_active and not self._native_frameless.active:
             self._handle_borderless_edge_resize(vp)
 
         imgui.end()
@@ -623,7 +625,7 @@ class DesktopApp:
             right_items_w += w_theme + 6.0
         if self.show_font_button:
             right_items_w += w_font
-        show_win_controls = _IS_WIN and not self._web_only_active
+        show_win_controls = self.borderless and not self._web_only_active
         win_controls_w = (sep_gap + w_win_btn * 2.0 + w_close_btn + win_gap * 2.0) if show_win_controls else 0.0
         total_r = right_items_w + win_controls_w
         right_x = imgui.get_window_width() - style.window_padding.x - total_r
@@ -992,10 +994,10 @@ class DesktopApp:
         rp.app_window_params.window_geometry.size = (w, h)
         rp.app_window_params.window_geometry.size_auto = False
 
-        # Win11 borderless frameless shell on Windows; native OS titlebar on Linux/macOS
-        rp.app_window_params.borderless = _IS_WIN
-        rp.app_window_params.borderless_movable = False
-        rp.app_window_params.borderless_resizable = False
+        # Borderless shell: Win32 NativeFramelessWindow on Windows, hello_imgui borderless move/resize on Linux/macOS
+        rp.app_window_params.borderless = self.borderless
+        rp.app_window_params.borderless_movable = self.borderless and not _IS_WIN
+        rp.app_window_params.borderless_resizable = self.borderless and not _IS_WIN
         rp.app_window_params.borderless_closable = False
         rp.app_window_params.hidden = hidden
 

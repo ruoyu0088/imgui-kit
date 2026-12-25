@@ -52,7 +52,7 @@ imgui-kit-demo --web-port 8765 --web-only --web-token mysecret
 
 - Python `>= 3.10`
 - `imgui-bundle >= 1.93`
-- Windows 10 / 11 (native Win11 frameless shell, system tray) or Linux (desktop via native OS titlebar + `libGL.so.1`, or headless server via `--web-only`)
+- Windows 10 / 11 (native Win11 frameless shell, system tray) or Linux (borderless GLFW shell with `borderless=True` or native OS titlebar with `borderless=False`, plus headless `--web-only` server mode)
 
 ---
 

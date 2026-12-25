@@ -383,14 +383,42 @@ def is_left_mouse_down() -> bool:
         return False
 
 
-def minimize_window(hwnd: int) -> None:
-    """Minimize the Win32 window ``hwnd``."""
-    if not _IS_WIN or not hwnd:
-        return
+_GLFW_MAXIMIZED = 0x00020008
+_glfw_lib_cache = None
+
+
+def _get_glfw_lib_and_win():
+    global _glfw_lib_cache
     try:
-        ctypes.windll.user32.ShowWindow(wintypes.HWND(hwnd), _SW_MINIMIZE)
+        from imgui_bundle import _imgui_bundle, hello_imgui
+
+        addr = int(hello_imgui.get_glfw_window_address() or 0)
+        if not addr:
+            return None, None
+        if _glfw_lib_cache is None:
+            _glfw_lib_cache = ctypes.CDLL(_imgui_bundle.__file__)
+        return _glfw_lib_cache, ctypes.c_void_p(addr)
     except Exception:
-        pass
+        return None, None
+
+
+def minimize_window(hwnd: int) -> None:
+    """Minimize the native application window (Win32 HWND on Windows, GLFW on Linux/macOS)."""
+    if _IS_WIN:
+        if not hwnd:
+            return
+        try:
+            ctypes.windll.user32.ShowWindow(wintypes.HWND(hwnd), _SW_MINIMIZE)
+        except Exception:
+            pass
+        return
+    lib, win = _get_glfw_lib_and_win()
+    if lib is not None and win is not None and hasattr(lib, "glfwIconifyWindow"):
+        try:
+            lib.glfwIconifyWindow.argtypes = [ctypes.c_void_p]
+            lib.glfwIconifyWindow(win)
+        except Exception:
+            pass
 
 
 def hide_window(hwnd: int) -> None:
@@ -434,25 +462,50 @@ def restore_and_focus_window(hwnd: int) -> None:
 
 
 def is_window_maximized(hwnd: int) -> bool:
-    """Return ``True`` if ``hwnd`` is currently maximized."""
-    if not _IS_WIN or not hwnd:
-        return False
-    try:
-        return bool(ctypes.windll.user32.IsZoomed(wintypes.HWND(hwnd)))
-    except Exception:
-        return False
+    """Return ``True`` if the native application window is currently maximized."""
+    if _IS_WIN:
+        if not hwnd:
+            return False
+        try:
+            return bool(ctypes.windll.user32.IsZoomed(wintypes.HWND(hwnd)))
+        except Exception:
+            return False
+    lib, win = _get_glfw_lib_and_win()
+    if lib is not None and win is not None and hasattr(lib, "glfwGetWindowAttrib"):
+        try:
+            lib.glfwGetWindowAttrib.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            lib.glfwGetWindowAttrib.restype = ctypes.c_int
+            return bool(lib.glfwGetWindowAttrib(win, _GLFW_MAXIMIZED))
+        except Exception:
+            return False
+    return False
 
 
 def toggle_maximize_window(hwnd: int) -> None:
-    """Toggle ``hwnd`` between maximized and restored states."""
-    if not _IS_WIN or not hwnd:
+    """Toggle the native application window between maximized and restored states."""
+    if _IS_WIN:
+        if not hwnd:
+            return
+        try:
+            user32 = ctypes.windll.user32
+            cmd = _SW_RESTORE if user32.IsZoomed(wintypes.HWND(hwnd)) else _SW_MAXIMIZE
+            user32.ShowWindow(wintypes.HWND(hwnd), cmd)
+        except Exception:
+            pass
         return
-    try:
-        user32 = ctypes.windll.user32
-        cmd = _SW_RESTORE if user32.IsZoomed(wintypes.HWND(hwnd)) else _SW_MAXIMIZE
-        user32.ShowWindow(wintypes.HWND(hwnd), cmd)
-    except Exception:
-        pass
+    lib, win = _get_glfw_lib_and_win()
+    if lib is not None and win is not None:
+        try:
+            if is_window_maximized(0):
+                if hasattr(lib, "glfwRestoreWindow"):
+                    lib.glfwRestoreWindow.argtypes = [ctypes.c_void_p]
+                    lib.glfwRestoreWindow(win)
+            else:
+                if hasattr(lib, "glfwMaximizeWindow"):
+                    lib.glfwMaximizeWindow.argtypes = [ctypes.c_void_p]
+                    lib.glfwMaximizeWindow(win)
+        except Exception:
+            pass
 
 
 def get_virtual_screen_bounds() -> tuple[int, int, int, int]:
