@@ -1,4 +1,4 @@
-# imgui-kit v0.9.1 — Complete AI / LLM Coding Reference
+# imgui-kit v1.0.0 — Complete AI / LLM Coding Reference
 
 > Single-file, self-contained API reference for coding agents. Read this file to build complete Windows desktop apps with `imgui-kit` (`imgui-bundle >= 1.93`, Python `>= 3.10`, zero Pillow/PyOpenGL deps) without reading library source code.
 

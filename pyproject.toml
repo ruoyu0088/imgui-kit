@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "imgui-kit"
-version = "0.9.1"
+version = "1.0.0"
 description = "Shared Dear ImGui (imgui-bundle 1.93+) Windows desktop shell, global theme registry, CJK font manager, and zero-dependency OpenGL texture toolkit."
 readme = "README.md"
 license = "MIT"
@@ -23,7 +23,7 @@ keywords = [
     "widgets",
 ]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "Operating System :: Microsoft :: Windows",
     "Programming Language :: Python :: 3",
