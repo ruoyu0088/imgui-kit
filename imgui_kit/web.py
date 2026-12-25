@@ -452,6 +452,7 @@ async function handleFramePacket(buf) {{
   }}
 
   let bodyU8 = new Uint8Array(buf, 44);
+  if (dispW <= 0 || dispH <= 0 || bodyU8.length < 2) return;
   const shuffled = (compressed === 2 || compressed === 3);
   if (compressed === 2) {{
     bodyU8 = fzstd.decompress(bodyU8);
@@ -459,6 +460,10 @@ async function handleFramePacket(buf) {{
     bodyU8 = lz4DecompressBlock(bodyU8);
   }}
   const compLabel = compressed === 2 ? 'zstd' : (compressed === 3 ? 'lz4' : 'raw');
+
+  const bdv = new DataView(bodyU8.buffer, bodyU8.byteOffset, bodyU8.byteLength);
+  const listCount = bdv.getUint16(0, true);
+  if (listCount === 0) return;
 
   const fbW = Math.max(1, Math.round(dispW * fbSx));
   const fbH = Math.max(1, Math.round(dispH * fbSy));
@@ -497,9 +502,8 @@ async function handleFramePacket(buf) {{
   gl.enableVertexAttribArray(1);
   gl.enableVertexAttribArray(2);
 
-  const bdv = new DataView(bodyU8.buffer, bodyU8.byteOffset, bodyU8.byteLength);
-  let off = 0;
-  const listCount = bdv.getUint16(off, true); off += 2;
+  let off = 2;
+  let missingTex = false;
   for (let li = 0; li < listCount; li++) {{
     const vtxCount = bdv.getUint32(off, true); off += 4;
     const idxCount = bdv.getUint32(off, true); off += 4;
@@ -527,7 +531,7 @@ async function handleFramePacket(buf) {{
       off += 32;
 
       const tex = textures.get(texId);
-      if (!tex) continue;
+      if (!tex) {{ missingTex = true; continue; }}
       const sx = Math.max(0, Math.floor((cx0 - dispX) * fbSx));
       const sy = Math.max(0, Math.floor(fbH - (cy1 - dispY) * fbSy));
       const sw = Math.max(0, Math.min(fbW - sx, Math.ceil((cx1 - cx0) * fbSx)));
@@ -545,6 +549,9 @@ async function handleFramePacket(buf) {{
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.drawElements(gl.TRIANGLES, elemCount, gl.UNSIGNED_INT, idxOffset * 4);
     }}
+  }}
+  if (missingTex) {{
+    sendEv({{ t: 'sync_tex' }});
   }}
   if (lastInputAt > 0) {{
     lastRttMs = performance.now() - lastInputAt;
@@ -594,14 +601,28 @@ function connect() {{
   ws.onmessage = (ev) => {{
     if (!(ev.data instanceof ArrayBuffer)) return;
     const data = ev.data;
-    msgQueue = msgQueue.then(async () => {{
-      const pktType = new DataView(data).getUint8(0);
-      if (pktType === 1) handleTexturePacket(data);
-      else if (pktType === 2) await handleFramePacket(data);
-    }});
+    msgQueue = msgQueue
+      .then(async () => {{
+        const pktType = new DataView(data).getUint8(0);
+        if (pktType === 1) handleTexturePacket(data);
+        else if (pktType === 2) await handleFramePacket(data);
+      }})
+      .catch((err) => {{
+        console.error('[imgui-kit web] frame error:', err);
+        statusEl.textContent = `Frame error: ${{err && err.message ? err.message : err}}`;
+      }});
   }};
 }}
 connect();
+
+canvas.addEventListener('webglcontextlost', (e) => {{
+  e.preventDefault();
+  statusEl.textContent = 'WebGL context lost — waiting to restore...';
+}});
+canvas.addEventListener('webglcontextrestored', () => {{
+  textures.clear();
+  sendEv({{ t: 'sync_tex' }});
+}});
 
 window.addEventListener('resize', sendResize);
 canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -681,6 +702,7 @@ class WebBridge:
         self._clients: set[Any] = set()
         self._client_modes: dict[Any, str] = {}
         self._new_clients: set[Any] = set()
+        self._send_lock: asyncio.Lock | None = None
         self._input_queue: deque[dict[str, Any]] = deque()
         self._pending_gl_tex_pkts: list[bytes] = []
         self._last_input_time: float = 0.0
@@ -749,6 +771,7 @@ class WebBridge:
 
         self._dirty_event = asyncio.Event()
         self._dirty_event.set()
+        self._send_lock = asyncio.Lock()
         configure_web_texture_bridge(
             virtual_mode=not self.mirror_mode,
             cache_enabled=True,
@@ -805,6 +828,11 @@ class WebBridge:
                         try:
                             ev = json.loads(msg.data)
                             if isinstance(ev, dict):
+                                if ev.get("t") == "sync_tex":
+                                    self._new_clients.add(ws)
+                                    self.settle_frames = max(self.settle_frames, 1)
+                                    self._mark_dirty()
+                                    continue
                                 self._input_queue.append(ev)
                                 self._last_input_time = time.perf_counter()
                                 if ev.get("t") in ("mb", "mw", "kd", "ku", "txt", "rs"):
@@ -1076,6 +1104,8 @@ class WebBridge:
         """Capture ``ImDrawData`` synchronously and schedule async WebSocket broadcast (mirror mode)."""
         if not self._clients or dd is None:
             return
+        if dd.display_size.x <= 0.0 or dd.display_size.y <= 0.0 or len(dd.cmd_lists) == 0:
+            return
         tex_pkts, frame_pkts = self.serialize_draw_data(dd, modes=self._active_modes())
         new_clients = list(self._new_clients)
         self._new_clients.clear()
@@ -1095,6 +1125,9 @@ class WebBridge:
         if not self._clients:
             self._collect_headless_textures(dd)
             return
+        if dd.display_size.x <= 0.0 or dd.display_size.y <= 0.0 or len(dd.cmd_lists) == 0:
+            self._collect_headless_textures(dd)
+            return
         tex_pkts, frame_pkts = self.serialize_draw_data(dd, modes=self._active_modes())
         new_clients = list(self._new_clients)
         self._new_clients.clear()
@@ -1110,32 +1143,39 @@ class WebBridge:
         tex_pkts: list[bytes],
         frame_pkts: dict[str, bytes],
     ) -> None:
-        default_pkt = next(iter(frame_pkts.values()))
-        for ws in new_clients:
-            if ws.closed:
-                continue
-            mode = self._client_modes.get(ws, self.default_compress)
-            fpkt = frame_pkts.get(mode, default_pkt)
-            try:
-                for p in full_sync:
-                    await ws.send_bytes(p)
-                await ws.send_bytes(fpkt)
-            except Exception:
-                self._clients.discard(ws)
-                self._client_modes.pop(ws, None)
+        lock = self._send_lock
+        if lock is not None:
+            await lock.acquire()
+        try:
+            default_pkt = next(iter(frame_pkts.values()))
+            for ws in new_clients:
+                if ws.closed:
+                    continue
+                mode = self._client_modes.get(ws, self.default_compress)
+                fpkt = frame_pkts.get(mode, default_pkt)
+                try:
+                    for p in full_sync:
+                        await ws.send_bytes(p)
+                    await ws.send_bytes(fpkt)
+                except Exception:
+                    self._clients.discard(ws)
+                    self._client_modes.pop(ws, None)
 
-        for ws in existing:
-            if ws.closed:
-                continue
-            mode = self._client_modes.get(ws, self.default_compress)
-            fpkt = frame_pkts.get(mode, default_pkt)
-            try:
-                for p in tex_pkts:
-                    await ws.send_bytes(p)
-                await ws.send_bytes(fpkt)
-            except Exception:
-                self._clients.discard(ws)
-                self._client_modes.pop(ws, None)
+            for ws in existing:
+                if ws.closed:
+                    continue
+                mode = self._client_modes.get(ws, self.default_compress)
+                fpkt = frame_pkts.get(mode, default_pkt)
+                try:
+                    for p in tex_pkts:
+                        await ws.send_bytes(p)
+                    await ws.send_bytes(fpkt)
+                except Exception:
+                    self._clients.discard(ws)
+                    self._client_modes.pop(ws, None)
+        finally:
+            if lock is not None:
+                lock.release()
 
     async def wait_next_frame(self, *, active_fps: float = 30.0, idle_timeout: float = 0.25, busy: bool = False) -> None:
         if self._dirty_event is None:
