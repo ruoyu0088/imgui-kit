@@ -96,6 +96,10 @@ class DesktopApp:
         minimize_to_tray: bool = False,               # Hide to system tray on minimize (implies single_instance=True)
         close_to_tray: bool = False,                  # Hide to system tray on Close button (implies single_instance=True)
         tray_tooltip: str | None = None,              # Hover tooltip for the system tray icon
+        web_port: int | None = None,                  # Enable WebGL2 remote UI on this port (requires aiohttp)
+        web_host: str | None = None,                  # Bind host (default: 0.0.0.0 with web_token, else 127.0.0.1)
+        web_only: bool = False,                       # True = headless Web-only (no OS window); False = Local+Web mirror
+        web_token: str | None = None,                 # Optional access token; without it, non-loopback PCs get 403
     )
 ```
 
@@ -113,7 +117,8 @@ class DesktopApp:
 - `self.toast(message: str, tone: "info"|"ok"|"warn"|"err" = "info", *, duration: float = 3.0, title: str = "") -> int`
 - `self.save_settings()` / `self.request_exit()`
 - `self.hide_to_tray() -> bool` / `self.restore_from_tray()` / `self.is_in_tray` / `self.set_minimize_to_tray(enabled)` / `self.set_close_to_tray(enabled)`
-- `self.run(*, hidden=False, smoke_frames=0, force_theme=None, on_frame=None)`
+- `self.is_web_only` / `self.web_url`
+- `self.run(*, hidden=False, smoke_frames=0, force_theme=None, on_frame=None, web_port=None, web_host=None, web_only=None, web_token=None)`
 
 **Overridable subclass hooks**:
 - `get_topbar_title() -> str` — dynamic visible titlebar text

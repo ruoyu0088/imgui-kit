@@ -1191,6 +1191,10 @@ def run_demo(
     lang: str = "zh",
     single_instance: bool = True,
     minimize_to_tray: bool = True,
+    web_port: int | None = None,
+    web_host: str | None = None,
+    web_only: bool = False,
+    web_token: str | None = None,
 ) -> None:
     """Launch the interactive imgui-kit showcase application."""
     ImGuiKitDemoApp(
@@ -1198,7 +1202,12 @@ def run_demo(
         initial_lang=lang,
         single_instance=single_instance,
         minimize_to_tray=minimize_to_tray,
-    ).run()
+    ).run(
+        web_port=web_port,
+        web_host=web_host,
+        web_only=web_only,
+        web_token=web_token,
+    )
 
 
 def main() -> None:
@@ -1208,12 +1217,20 @@ def main() -> None:
     parser.add_argument("--lang", default="zh", choices=_LANG_CODES, help="Initial UI language (zh, en, ja)")
     parser.add_argument("--no-tray", action="store_true", help="Disable minimize-to-tray in the demo")
     parser.add_argument("--no-single-instance", action="store_true", help="Disable single-instance guard (ignored unless --no-tray is also set)")
+    parser.add_argument("--web-port", type=int, default=None, help="Enable WebGL2 remote UI on this port (local+web mirror by default)")
+    parser.add_argument("--web-host", default=None, help="Override bind host (defaults to 0.0.0.0 when --web-token is set, else 127.0.0.1)")
+    parser.add_argument("--web-only", action="store_true", help="Run in headless Web-only mode without an OS window (requires --web-port)")
+    parser.add_argument("--web-token", default=None, help="Optional access token enabling LAN/remote access from other PCs")
     args = parser.parse_args()
     run_demo(
         theme=args.theme,
         lang=args.lang,
         single_instance=not args.no_single_instance,
         minimize_to_tray=not args.no_tray,
+        web_port=args.web_port,
+        web_host=args.web_host,
+        web_only=args.web_only,
+        web_token=args.web_token,
     )
 
 

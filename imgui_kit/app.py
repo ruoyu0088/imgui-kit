@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
 from typing import Any, Callable, Mapping
 
 from imgui_bundle import hello_imgui, imgui, immapp
@@ -100,6 +101,10 @@ class DesktopApp:
         minimize_to_tray: bool = False,
         close_to_tray: bool = False,
         tray_tooltip: str | None = None,
+        web_port: int | None = None,
+        web_host: str | None = None,
+        web_only: bool = False,
+        web_token: str | None = None,
     ):
         self.app_id = app_id
         self.title = title
@@ -119,6 +124,10 @@ class DesktopApp:
         # Tray mode always implies single-instance so relaunching restores the hidden app
         self.single_instance: bool = bool(single_instance or self.minimize_to_tray or self.close_to_tray)
         self.tray_tooltip: str = tray_tooltip if tray_tooltip is not None else title
+        self.web_port: int | None = int(web_port) if web_port is not None else None
+        self.web_host: str | None = web_host
+        self.web_only: bool = bool(web_only)
+        self.web_token: str | None = web_token or None
 
         # Persistent settings
         merged_defaults = {"theme": default_theme}
@@ -151,6 +160,9 @@ class DesktopApp:
         self._single_instance_guard: SingleInstanceGuard | None = None
         self._tray_icon: SystemTrayIcon | None = None
         self._second_instance_pending: bool = False
+        self._web_bridge: Any = None
+        self._web_only_active: bool = False
+        self._web_exit_requested: bool = False
 
         # Native Win32 frameless subclass (Aero Snap, Win+Up/Down/Left/Right, edge dock)
         self._native_frameless = NativeFramelessWindow(min_size=self.min_size, resize_margin=7)
@@ -218,8 +230,19 @@ class DesktopApp:
 
     def request_exit(self) -> None:
         """Request graceful termination of the application event loop."""
+        self._web_exit_requested = True
         if self.runner_params is not None:
             self.runner_params.app_shall_exit = True
+
+    @property
+    def is_web_only(self) -> bool:
+        """Return ``True`` while running in headless Web-only mode (no OS window)."""
+        return self._web_only_active
+
+    @property
+    def web_url(self) -> str | None:
+        """Return the active Web UI URL if ``web_port`` is running, else ``None``."""
+        return self._web_bridge.url if self._web_bridge is not None else None
 
     @property
     def is_in_tray(self) -> bool:
@@ -428,7 +451,7 @@ class DesktopApp:
 
     # ---- Internal lifecycle ----
     def _apply_icon_and_corners(self) -> None:
-        if self._hidden:
+        if self._hidden or self._web_only_active:
             return
         self._hwnd = apply_win32_window_icon(
             window_title=self.window_title,
@@ -462,8 +485,11 @@ class DesktopApp:
         self.on_post_init()
 
     def _internal_pre_new_frame(self) -> None:
-        if not self._hwnd and not self._hidden:
+        if not self._hwnd and not self._hidden and not self._web_only_active:
             self._apply_icon_and_corners()
+
+        if self._web_bridge is not None:
+            self._web_bridge.drain_inputs()
 
         if self._pending_theme is not None:
             self.theme = self._pending_theme
@@ -502,10 +528,15 @@ class DesktopApp:
             or self.fonts.is_dialog_active()
             or self.dialogs.is_active()
             or self.toasts.has_active
+            or (self._web_bridge is not None and self._web_bridge.is_recently_active())
             or self.is_busy()
         )
         if self.runner_params is not None:
             self.runner_params.fps_idling.enable_idling = not busy
+
+    def _internal_after_swap(self) -> None:
+        if self._web_bridge is not None and not self._web_only_active:
+            self._web_bridge.schedule_broadcast(imgui.get_draw_data())
 
     def _internal_before_exit(self) -> None:
         try:
@@ -585,7 +616,9 @@ class DesktopApp:
             right_items_w += w_theme + 6.0
         if self.show_font_button:
             right_items_w += w_font
-        total_r = right_items_w + sep_gap + w_win_btn * 2.0 + w_close_btn + win_gap * 2.0
+        show_win_controls = not self._web_only_active
+        win_controls_w = (sep_gap + w_win_btn * 2.0 + w_close_btn + win_gap * 2.0) if show_win_controls else 0.0
+        total_r = right_items_w + win_controls_w
         right_x = imgui.get_window_width() - style.window_padding.x - total_r
 
         vp = imgui.get_main_viewport()
@@ -762,100 +795,101 @@ class DesktopApp:
             )
 
         # Integrated modern Win11-style vector window controls: Minimize, Maximize/Restore, Close
-        imgui.same_line(0, sep_gap)
-        imgui.set_cursor_pos_y(cur_y)
-        text_u32 = u32(self.theme.text)
-        imgui.push_style_var(imgui.StyleVar_.frame_border_size, 0.0)
-        with colored_button(
-            imgui.ImVec4(0.0, 0.0, 0.0, 0.0),
-            self.theme.btn_neutral_hover,
-            self.theme.btn_neutral_active,
-            self.theme.text,
-        ):
-            # Minimize button
-            mp0 = imgui.get_cursor_screen_pos()
-            if imgui.button("##imgui_kit_win_min", imgui.ImVec2(w_win_btn, frame_h)):
-                if self.minimize_to_tray:
-                    if not self.hide_to_tray():
+        if show_win_controls:
+            imgui.same_line(0, sep_gap)
+            imgui.set_cursor_pos_y(cur_y)
+            text_u32 = u32(self.theme.text)
+            imgui.push_style_var(imgui.StyleVar_.frame_border_size, 0.0)
+            with colored_button(
+                imgui.ImVec4(0.0, 0.0, 0.0, 0.0),
+                self.theme.btn_neutral_hover,
+                self.theme.btn_neutral_active,
+                self.theme.text,
+            ):
+                # Minimize button
+                mp0 = imgui.get_cursor_screen_pos()
+                if imgui.button("##imgui_kit_win_min", imgui.ImVec2(w_win_btn, frame_h)):
+                    if self.minimize_to_tray:
+                        if not self.hide_to_tray():
+                            minimize_window(self._hwnd)
+                    else:
                         minimize_window(self._hwnd)
+                if self.minimize_to_tray:
+                    tooltip("Minimize to Tray" if lang == "en" else ("トレイに最小化" if lang == "ja" else "最小化到托盘"))
                 else:
-                    minimize_window(self._hwnd)
-            if self.minimize_to_tray:
-                tooltip("Minimize to Tray" if lang == "en" else ("トレイに最小化" if lang == "ja" else "最小化到托盘"))
-            else:
-                tooltip("Minimize" if lang == "en" else ("最小化" if lang == "ja" else "最小化"))
-            mcx = mp0.x + w_win_btn * 0.5
-            mcy = mp0.y + frame_h * 0.5
-            dl.add_line(imgui.ImVec2(mcx - 6.0, mcy + 0.5), imgui.ImVec2(mcx + 6.0, mcy + 0.5), text_u32, 1.5)
+                    tooltip("Minimize" if lang == "en" else ("最小化" if lang == "ja" else "最小化"))
+                mcx = mp0.x + w_win_btn * 0.5
+                mcy = mp0.y + frame_h * 0.5
+                dl.add_line(imgui.ImVec2(mcx - 6.0, mcy + 0.5), imgui.ImVec2(mcx + 6.0, mcy + 0.5), text_u32, 1.5)
+
+                imgui.same_line(0, win_gap)
+                imgui.set_cursor_pos_y(cur_y)
+
+                # Maximize / Restore button
+                xp0 = imgui.get_cursor_screen_pos()
+                maximized = is_window_maximized(self._hwnd)
+                if imgui.button("##imgui_kit_win_max", imgui.ImVec2(w_win_btn, frame_h)):
+                    toggle_maximize_window(self._hwnd)
+                tooltip("还原" if maximized else "最大化")
+                xcx = xp0.x + w_win_btn * 0.5
+                xcy = xp0.y + frame_h * 0.5
+                if maximized:
+                    # Overlapping restore squares
+                    dl.add_rect(
+                        imgui.ImVec2(xcx - 3.0, xcy - 5.5),
+                        imgui.ImVec2(xcx + 5.5, xcy + 3.0),
+                        text_u32,
+                        1.0,
+                        1.4,
+                    )
+                    dl.add_rect_filled(
+                        imgui.ImVec2(xcx - 5.5, xcy - 3.0),
+                        imgui.ImVec2(xcx + 3.0, xcy + 5.5),
+                        u32(self.theme.card_bg),
+                        1.0,
+                    )
+                    dl.add_rect(
+                        imgui.ImVec2(xcx - 5.5, xcy - 3.0),
+                        imgui.ImVec2(xcx + 3.0, xcy + 5.5),
+                        text_u32,
+                        1.0,
+                        1.4,
+                    )
+                else:
+                    dl.add_rect(
+                        imgui.ImVec2(xcx - 5.5, xcy - 5.5),
+                        imgui.ImVec2(xcx + 5.5, xcy + 5.5),
+                        text_u32,
+                        1.2,
+                        1.5,
+                    )
 
             imgui.same_line(0, win_gap)
             imgui.set_cursor_pos_y(cur_y)
-
-            # Maximize / Restore button
-            xp0 = imgui.get_cursor_screen_pos()
-            maximized = is_window_maximized(self._hwnd)
-            if imgui.button("##imgui_kit_win_max", imgui.ImVec2(w_win_btn, frame_h)):
-                toggle_maximize_window(self._hwnd)
-            tooltip("还原" if maximized else "最大化")
-            xcx = xp0.x + w_win_btn * 0.5
-            xcy = xp0.y + frame_h * 0.5
-            if maximized:
-                # Overlapping restore squares
-                dl.add_rect(
-                    imgui.ImVec2(xcx - 3.0, xcy - 5.5),
-                    imgui.ImVec2(xcx + 5.5, xcy + 3.0),
-                    text_u32,
-                    1.0,
-                    1.4,
-                )
-                dl.add_rect_filled(
-                    imgui.ImVec2(xcx - 5.5, xcy - 3.0),
-                    imgui.ImVec2(xcx + 3.0, xcy + 5.5),
-                    u32(self.theme.card_bg),
-                    1.0,
-                )
-                dl.add_rect(
-                    imgui.ImVec2(xcx - 5.5, xcy - 3.0),
-                    imgui.ImVec2(xcx + 3.0, xcy + 5.5),
-                    text_u32,
-                    1.0,
-                    1.4,
-                )
-            else:
-                dl.add_rect(
-                    imgui.ImVec2(xcx - 5.5, xcy - 5.5),
-                    imgui.ImVec2(xcx + 5.5, xcy + 5.5),
-                    text_u32,
-                    1.2,
-                    1.5,
-                )
-
-        imgui.same_line(0, win_gap)
-        imgui.set_cursor_pos_y(cur_y)
-        with colored_button(
-            imgui.ImVec4(0.0, 0.0, 0.0, 0.0),
-            self.theme.red,
-            self.theme.red_active,
-            self.theme.text,
-        ):
-            cp0 = imgui.get_cursor_screen_pos()
-            if imgui.button("##imgui_kit_win_close", imgui.ImVec2(w_close_btn, frame_h)):
-                if self.close_to_tray:
-                    if not self.hide_to_tray():
+            with colored_button(
+                imgui.ImVec4(0.0, 0.0, 0.0, 0.0),
+                self.theme.red,
+                self.theme.red_active,
+                self.theme.text,
+            ):
+                cp0 = imgui.get_cursor_screen_pos()
+                if imgui.button("##imgui_kit_win_close", imgui.ImVec2(w_close_btn, frame_h)):
+                    if self.close_to_tray:
+                        if not self.hide_to_tray():
+                            self.request_exit()
+                    else:
                         self.request_exit()
+                close_hovered = imgui.is_item_hovered() or imgui.is_item_active()
+                if self.close_to_tray:
+                    tooltip("Hide to Tray" if lang == "en" else ("トレイに隠す" if lang == "ja" else "隐藏到托盘"))
                 else:
-                    self.request_exit()
-            close_hovered = imgui.is_item_hovered() or imgui.is_item_active()
-            if self.close_to_tray:
-                tooltip("Hide to Tray" if lang == "en" else ("トレイに隠す" if lang == "ja" else "隐藏到托盘"))
-            else:
-                tooltip("Close" if lang == "en" else ("閉じる" if lang == "ja" else "关闭"))
-            ccx = cp0.x + w_close_btn * 0.5
-            ccy = cp0.y + frame_h * 0.5
-            close_col = u32(self.theme.text_on_danger) if close_hovered else text_u32
-            dl.add_line(imgui.ImVec2(ccx - 5.5, ccy - 5.5), imgui.ImVec2(ccx + 5.5, ccy + 5.5), close_col, 1.6)
-            dl.add_line(imgui.ImVec2(ccx + 5.5, ccy - 5.5), imgui.ImVec2(ccx - 5.5, ccy + 5.5), close_col, 1.6)
-        imgui.pop_style_var()
+                    tooltip("Close" if lang == "en" else ("閉じる" if lang == "ja" else "关闭"))
+                ccx = cp0.x + w_close_btn * 0.5
+                ccy = cp0.y + frame_h * 0.5
+                close_col = u32(self.theme.text_on_danger) if close_hovered else text_u32
+                dl.add_line(imgui.ImVec2(ccx - 5.5, ccy - 5.5), imgui.ImVec2(ccx + 5.5, ccy + 5.5), close_col, 1.6)
+                dl.add_line(imgui.ImVec2(ccx + 5.5, ccy - 5.5), imgui.ImVec2(ccx - 5.5, ccy + 5.5), close_col, 1.6)
+            imgui.pop_style_var()
 
         imgui.end_child()
 
@@ -987,8 +1021,71 @@ class DesktopApp:
         rp.callbacks.post_init = self._internal_post_init
         rp.callbacks.pre_new_frame = self._internal_pre_new_frame
         rp.callbacks.show_gui = _show_gui
+        rp.callbacks.after_swap = self._internal_after_swap
         rp.callbacks.before_exit = self._internal_before_exit
         return rp
+
+    async def _run_web_only_loop(
+        self,
+        *,
+        smoke_frames: int = 0,
+        force_theme: str | None = None,
+        on_frame=None,
+    ) -> None:
+        if force_theme:
+            self.theme = get_theme(force_theme, default=self.theme.name)
+        self._web_only_active = True
+        self._web_exit_requested = False
+        ctx = imgui.create_context()
+        imgui.set_current_context(ctx)
+        try:
+            io = imgui.get_io()
+            io.set_ini_filename("")
+            io.backend_flags |= imgui.BackendFlags_.renderer_has_textures
+            w, h = self.default_size
+            io.display_size = imgui.ImVec2(float(w), float(h))
+            io.display_framebuffer_scale = imgui.ImVec2(1.0, 1.0)
+            io.delta_time = 1.0 / 60.0
+
+            self.fonts.load_fonts()
+            self._apply_current_theme()
+            self._internal_post_init()
+
+            frame_idx = 0
+            last_t = time.perf_counter()
+            while not self._web_exit_requested:
+                now = time.perf_counter()
+                io.delta_time = max(1.0 / 240.0, min(0.1, now - last_t))
+                last_t = now
+
+                self._internal_pre_new_frame()
+                imgui.new_frame()
+                if on_frame is not None:
+                    on_frame(frame_idx, self)
+                self._internal_render_gui()
+                imgui.render()
+
+                if self._web_bridge is not None:
+                    await self._web_bridge.broadcast_now(imgui.get_draw_data())
+
+                frame_idx += 1
+                if smoke_frames > 0 and frame_idx >= smoke_frames:
+                    break
+
+                if self._web_bridge is not None:
+                    await self._web_bridge.wait_next_frame(
+                        active_fps=min(30.0, self.fps_max),
+                        idle_timeout=1.0 / max(1.0, self.fps_idle),
+                        busy=self.is_busy() or self.toasts.has_active,
+                    )
+                else:
+                    await asyncio.sleep(1.0 / 30.0)
+        finally:
+            try:
+                self._internal_before_exit()
+            finally:
+                imgui.destroy_context(ctx)
+                self._web_only_active = False
 
     async def run_async(
         self,
@@ -997,13 +1094,63 @@ class DesktopApp:
         smoke_frames: int = 0,
         force_theme: str | None = None,
         on_frame=None,
+        web_port: int | None = None,
+        web_host: str | None = None,
+        web_only: bool | None = None,
+        web_token: str | None = None,
     ) -> None:
-        """Run the application asynchronously on the active asyncio event loop."""
-        if not hidden and self.single_instance:
+        """Run the application asynchronously on the active asyncio event loop.
+
+        Supports 3 modes:
+        - Local desktop (default, ``web_port=None``)
+        - Local + Web mirror (``web_port=PORT, web_only=False``)
+        - Headless Web-only (``web_port=PORT, web_only=True``)
+        """
+        eff_port = self.web_port if web_port is None else int(web_port)
+        eff_host = self.web_host if web_host is None else web_host
+        eff_only = self.web_only if web_only is None else bool(web_only)
+        eff_token = self.web_token if web_token is None else (web_token or None)
+        if eff_only and eff_port is None:
+            raise ValueError("web_only=True requires web_port to be set.")
+
+        if not eff_only and not hidden and self.single_instance:
             if not self._ensure_single_instance_acquired():
                 if self._single_instance_guard is not None:
                     self._single_instance_guard.notify_existing(window_title=self.window_title)
                 return
+
+        if eff_port is not None and not hidden:
+            from .web import WebBridge
+
+            self._web_bridge = WebBridge(
+                title=self.title,
+                host=eff_host,
+                port=eff_port,
+                token=eff_token,
+                mirror_mode=not eff_only,
+            )
+            try:
+                await self._web_bridge.start()
+            except Exception:
+                self._web_bridge = None
+                self._release_single_instance()
+                raise
+            mode_lbl = "Web-Only" if eff_only else "Local+Web Mirror"
+            print(f"[imgui-kit] {mode_lbl} UI listening on {self._web_bridge.host}:{self._web_bridge.port} -> {self._web_bridge.url}")
+
+        if eff_only and eff_port is not None and not hidden:
+            try:
+                await self._run_web_only_loop(
+                    smoke_frames=smoke_frames,
+                    force_theme=force_theme,
+                    on_frame=on_frame,
+                )
+            finally:
+                if self._web_bridge is not None:
+                    await self._web_bridge.stop()
+                    self._web_bridge = None
+            return
+
         try:
             if not hidden:
                 set_windows_app_id(self.app_id)
@@ -1017,6 +1164,9 @@ class DesktopApp:
         finally:
             self._destroy_tray_icon()
             self._release_single_instance()
+            if self._web_bridge is not None:
+                await self._web_bridge.stop()
+                self._web_bridge = None
 
     def run(
         self,
@@ -1025,6 +1175,10 @@ class DesktopApp:
         smoke_frames: int = 0,
         force_theme: str | None = None,
         on_frame=None,
+        web_port: int | None = None,
+        web_host: str | None = None,
+        web_only: bool | None = None,
+        web_token: str | None = None,
     ) -> None:
         """Start the application event loop (blocking convenience wrapper around ``run_async``)."""
         asyncio.run(
@@ -1034,5 +1188,9 @@ class DesktopApp:
                 smoke_frames=smoke_frames,
                 force_theme=force_theme,
                 on_frame=on_frame,
+                web_port=web_port,
+                web_host=web_host,
+                web_only=web_only,
+                web_token=web_token,
             )
         )

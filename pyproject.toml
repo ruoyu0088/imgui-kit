@@ -40,6 +40,11 @@ dependencies = [
     "imgui-bundle>=1.93",
 ]
 
+[project.optional-dependencies]
+web = [
+    "aiohttp>=3.9",
+]
+
 [project.urls]
 Homepage = "https://github.com/ruoyu0088/imgui-kit"
 Documentation = "https://ruoyu0088.github.io/imgui-kit/"

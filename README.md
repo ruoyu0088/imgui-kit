@@ -39,6 +39,13 @@ Try every widget, theme, language (`zh`/`en`/`ja`), font reload, and thread-safe
 python -m imgui_kit.demo
 # or:
 imgui-kit-demo --theme nord --lang en
+
+# Local + WebGL2 remote mirror (loopback only without token; LAN-accessible with --web-token):
+pip install "imgui-kit[web]"
+imgui-kit-demo --web-port 8765 --web-token mysecret
+
+# Headless Web-only mode (no OS window):
+imgui-kit-demo --web-port 8765 --web-only --web-token mysecret
 ```
 
 ### Requirements
