@@ -1136,22 +1136,29 @@ class WebBridge:
         """Single-consumer background sender for mirror mode (drops stale frames, never piles up tasks)."""
         assert self._mirror_send_event is not None
         while True:
-            await self._mirror_send_event.wait()
-            self._mirror_send_event.clear()
-            frame_pkts = self._latest_mirror_frame
-            self._latest_mirror_frame = None
-            tex_pkts = self._pending_mirror_tex_pkts
-            self._pending_mirror_tex_pkts = []
-            if not frame_pkts or not self._clients:
-                continue
-            new_clients = list(self._new_clients)
-            self._new_clients.clear()
-            full_sync = self._build_full_texture_sync() if new_clients else []
-            existing = [ws for ws in list(self._clients) if ws not in new_clients]
-            await self._send_batch(existing, new_clients, full_sync, tex_pkts, frame_pkts)
+            try:
+                await self._mirror_send_event.wait()
+                self._mirror_send_event.clear()
+                frame_pkts = self._latest_mirror_frame
+                self._latest_mirror_frame = None
+                tex_pkts = self._pending_mirror_tex_pkts
+                self._pending_mirror_tex_pkts = []
+                if not frame_pkts or not self._clients:
+                    continue
+                new_clients = list(self._new_clients)
+                self._new_clients.clear()
+                full_sync = self._build_full_texture_sync() if new_clients else []
+                existing = [ws for ws in list(self._clients) if ws not in new_clients]
+                await self._send_batch(existing, new_clients, full_sync, tex_pkts, frame_pkts)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                print(f"[imgui-kit web] mirror sender error: {exc!r}")
 
     def schedule_broadcast(self, dd: Any) -> None:
         """Capture ``ImDrawData`` synchronously and hand latest frame to the single mirror sender."""
+        if self.settle_frames > 0:
+            self.settle_frames -= 1
         if not self._clients or dd is None:
             return
         if dd.display_size.x <= 0.0 or dd.display_size.y <= 0.0 or len(dd.cmd_lists) == 0:
