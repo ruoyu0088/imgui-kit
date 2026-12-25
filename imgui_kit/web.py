@@ -883,9 +883,12 @@ class WebBridge:
             self._mirror_sender_task = None
         for ws in list(self._clients):
             try:
-                await ws.close()
+                await asyncio.wait_for(ws.close(), timeout=0.2)
             except Exception:
-                pass
+                req = getattr(ws, "_req", None)
+                transport = getattr(req, "transport", None) if req is not None else None
+                if transport is not None:
+                    transport.close()
         self._clients.clear()
         self._client_modes.clear()
         self._new_clients.clear()
@@ -1199,8 +1202,15 @@ class WebBridge:
             self._clients.discard(ws)
             self._client_modes.pop(ws, None)
             self._new_clients.discard(ws)
+            # Never await ws.close() unconditionally: on a stalled/half-closed socket
+            # aiohttp's ws.close() awaits writer.drain() and deadlocks the event loop.
             try:
-                await ws.close()
+                req = getattr(ws, "_req", None)
+                transport = getattr(req, "transport", None) if req is not None else None
+                if transport is not None:
+                    transport.close()
+                else:
+                    await asyncio.wait_for(ws.close(), timeout=0.15)
             except Exception:
                 pass
             return False
