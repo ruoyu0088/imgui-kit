@@ -100,6 +100,7 @@ class DesktopApp:
         web_host: str | None = None,                  # Bind host (default: 0.0.0.0 with web_token, else 127.0.0.1)
         web_only: bool = False,                       # True = headless Web-only (no OS window); False = Local+Web mirror
         web_token: str | None = None,                 # Optional access token; without it, non-loopback PCs get 403
+        # Browser URL supports ?compress=zstd (default, 20B/4B shuffle+zstd via bundled fzstd.js), ?compress=lz4, or ?compress=none
     )
 ```
 

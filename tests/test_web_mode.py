@@ -6,7 +6,14 @@ import socket
 import unittest
 
 from imgui_kit.gl_texture import GLTexture, configure_web_texture_bridge, get_cached_textures
-from imgui_kit.web import check_web_access, resolve_web_bind_host
+from imgui_kit.web import (
+    COMP_NONE,
+    COMP_ZSTD_SHUFFLE,
+    WebBridge,
+    check_web_access,
+    resolve_compress_mode,
+    resolve_web_bind_host,
+)
 
 
 def _free_port() -> int:
@@ -54,6 +61,36 @@ class WebModeTests(unittest.TestCase):
             self.assertEqual(events[-1], ("destroy", tid, 0, 0, True, 0))
         finally:
             configure_web_texture_bridge(virtual_mode=False, cache_enabled=False, observer=None)
+
+    def test_compress_mode_resolution_and_zstd_shuffle_roundtrip(self) -> None:
+        from imgui_bundle import imgui
+
+        self.assertEqual(resolve_compress_mode("none"), "none")
+        self.assertEqual(resolve_compress_mode("raw"), "none")
+        self.assertEqual(resolve_compress_mode("zstd"), "zstd")
+
+        ctx = imgui.create_context()
+        try:
+            io = imgui.get_io()
+            io.set_ini_filename("")
+            io.display_size = (600, 300)
+            io.delta_time = 1.0 / 60.0
+            io.backend_flags |= imgui.BackendFlags_.renderer_has_textures
+            for _ in range(2):
+                imgui.new_frame()
+                imgui.begin("w")
+                for i in range(10):
+                    imgui.text_unformatted(f"Row {i}: Hello Zstd Shuffle")
+                imgui.end()
+                imgui.render()
+            dd = imgui.get_draw_data()
+            bridge = WebBridge(title="t", mirror_mode=False)
+            _, pkts = bridge.serialize_draw_data(dd, modes={"none", "zstd"})
+            self.assertEqual(pkts["none"][1], COMP_NONE)
+            self.assertEqual(pkts["zstd"][1], COMP_ZSTD_SHUFFLE)
+            self.assertLess(len(pkts["zstd"]), len(pkts["none"]) // 2)
+        finally:
+            imgui.destroy_context(ctx)
 
     def test_demo_app_web_only_headless_smoke(self) -> None:
         from imgui_kit.demo import ImGuiKitDemoApp

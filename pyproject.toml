@@ -58,4 +58,4 @@ imgui-kit-demo = "imgui_kit.demo:main"
 include = ["imgui_kit*"]
 
 [tool.setuptools.package-data]
-imgui_kit = ["py.typed"]
+imgui_kit = ["py.typed", "_vendor/*.js"]

@@ -24,12 +24,13 @@ import ctypes
 import hmac
 import html
 import json
+from pathlib import Path
 import struct
 import time
-import zlib
 from typing import Any, Callable
 
 from imgui_bundle import imgui
+import numpy as np
 
 from .gl_texture import configure_web_texture_bridge, get_cached_textures
 
@@ -39,6 +40,65 @@ PKT_FRAME = 2
 TEX_OP_CREATE = 1
 TEX_OP_UPDATE = 2
 TEX_OP_DESTROY = 3
+
+COMP_NONE = 0
+COMP_ZSTD_SHUFFLE = 2
+COMP_LZ4_SHUFFLE = 3
+
+# Optional compression backends (Python 3.14 stdlib compression.zstd / zstandard / lz4)
+_zstd_compress_fn: Callable[[bytes], bytes] | None = None
+try:
+    from compression import zstd as _stdlib_zstd  # type: ignore[import-not-found]
+
+    _zstd_compress_fn = lambda data: _stdlib_zstd.compress(data, level=1)
+except Exception:
+    try:
+        import zstandard as _zstandard  # type: ignore[import-not-found]
+
+        _zstd_cctx = _zstandard.ZstdCompressor(level=1)
+        _zstd_compress_fn = _zstd_cctx.compress
+    except Exception:
+        _zstd_compress_fn = None
+
+_lz4_compress_fn: Callable[[bytes], bytes] | None = None
+try:
+    import lz4.block as _lz4_block  # type: ignore[import-not-found]
+
+    _lz4_compress_fn = lambda data: _lz4_block.compress(data, mode="fast", acceleration=1, store_size=True)
+except Exception:
+    _lz4_compress_fn = None
+
+_FZSTD_JS_PATH = Path(__file__).resolve().parent / "_vendor" / "fzstd.min.js"
+
+
+def resolve_compress_mode(requested: str | None = None) -> str:
+    """Resolve requested URL/default compression mode against installed backends.
+
+    Supported values: ``"zstd"`` (default: 20B/4B byte-shuffle + Zstd L1),
+    ``"lz4"`` (20B/4B byte-shuffle + LZ4 block), ``"none"`` / ``"raw"`` / ``"off"``.
+    Automatically falls back when a requested codec is not installed.
+    """
+    req = (requested or "zstd").strip().lower()
+    if req in ("none", "raw", "off", "0", "false"):
+        return "none"
+    if req == "lz4":
+        if _lz4_compress_fn is not None:
+            return "lz4"
+        if _zstd_compress_fn is not None:
+            return "zstd"
+        return "none"
+    # Default: zstd
+    if _zstd_compress_fn is not None:
+        return "zstd"
+    if _lz4_compress_fn is not None:
+        return "lz4"
+    return "none"
+
+
+def _shuffle_bytes(raw: bytes, stride: int) -> bytes:
+    if not raw:
+        return b""
+    return np.frombuffer(raw, dtype=np.uint8).reshape(-1, stride).T.tobytes()
 
 # <BBIIHHHH>: type(1), op(1..3), tex_id(u32), tex_flags(u32: bit0=nearest), x(u16), y(u16), w(u16), h(u16)
 _TEX_HDR = struct.Struct("<BBIIHHHH")
@@ -206,6 +266,7 @@ def _build_client_html(title: str) -> str:
 <div id="wrap"><canvas id="gl" tabindex="0"></canvas></div>
 <div id="status" title="Click to hide">Connecting...</div>
 <input id="ime" type="text" autocomplete="off" />
+<script src="/fzstd.js"></script>
 <script>
 const canvas = document.getElementById('gl');
 const ime = document.getElementById('ime');
@@ -264,12 +325,36 @@ let lastDispW = 1024, lastDispH = 680;
 let wantTextInput = false;
 let lastInputAt = 0, lastRttMs = 0;
 
-async function inflateZlib(u8) {{
-  const ds = new DecompressionStream('deflate');
-  const w = ds.writable.getWriter();
-  w.write(u8);
-  w.close();
-  return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+function lz4DecompressBlock(src) {{
+  const dv = new DataView(src.buffer, src.byteOffset, src.byteLength);
+  const outLen = dv.getUint32(0, true);
+  const out = new Uint8Array(outLen);
+  let i = 4, o = 0, end = src.length;
+  while (i < end) {{
+    const tok = src[i++];
+    let litLen = tok >>> 4;
+    if (litLen === 15) {{ let b; do {{ b = src[i++]; litLen += b; }} while (b === 255); }}
+    if (litLen > 0) {{ out.set(src.subarray(i, i + litLen), o); i += litLen; o += litLen; }}
+    if (i >= end) break;
+    const offset = src[i] | (src[i + 1] << 8);
+    i += 2;
+    let matchLen = (tok & 0x0F) + 4;
+    if (matchLen === 19) {{ let b; do {{ b = src[i++]; matchLen += b; }} while (b === 255); }}
+    let mPos = o - offset;
+    if (offset >= matchLen) {{ out.set(out.subarray(mPos, mPos + matchLen), o); o += matchLen; }}
+    else {{ for (let k = 0; k < matchLen; k++) out[o++] = out[mPos++]; }}
+  }}
+  return out;
+}}
+
+function unshuffleBytes(src, stride) {{
+  const n = src.length / stride;
+  const out = new Uint8Array(src.length);
+  for (let lane = 0; lane < stride; lane++) {{
+    const base = lane * n;
+    for (let j = 0; j < n; j++) out[j * stride + lane] = src[base + j];
+  }}
+  return out;
 }}
 
 function layoutCanvas() {{
@@ -367,7 +452,13 @@ async function handleFramePacket(buf) {{
   }}
 
   let bodyU8 = new Uint8Array(buf, 44);
-  if (compressed) bodyU8 = await inflateZlib(bodyU8);
+  const shuffled = (compressed === 2 || compressed === 3);
+  if (compressed === 2) {{
+    bodyU8 = fzstd.decompress(bodyU8);
+  }} else if (compressed === 3) {{
+    bodyU8 = lz4DecompressBlock(bodyU8);
+  }}
+  const compLabel = compressed === 2 ? 'zstd' : (compressed === 3 ? 'lz4' : 'raw');
 
   const fbW = Math.max(1, Math.round(dispW * fbSx));
   const fbH = Math.max(1, Math.round(dispH * fbSy));
@@ -416,10 +507,12 @@ async function handleFramePacket(buf) {{
 
     const vtxBytes = vtxCount * 20;
     const idxBytes = idxCount * 4;
-    gl.bufferData(gl.ARRAY_BUFFER, bodyU8.subarray(off, off + vtxBytes), gl.STREAM_DRAW);
+    const vtxSlice = bodyU8.subarray(off, off + vtxBytes);
     off += vtxBytes;
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, bodyU8.subarray(off, off + idxBytes), gl.STREAM_DRAW);
+    const idxSlice = bodyU8.subarray(off, off + idxBytes);
     off += idxBytes;
+    gl.bufferData(gl.ARRAY_BUFFER, shuffled ? unshuffleBytes(vtxSlice, 20) : vtxSlice, gl.STREAM_DRAW);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, shuffled ? unshuffleBytes(idxSlice, 4) : idxSlice, gl.STREAM_DRAW);
 
     let lastVtxOff = -1;
     for (let ci = 0; ci < cmdCount; ci++) {{
@@ -457,7 +550,7 @@ async function handleFramePacket(buf) {{
     lastRttMs = performance.now() - lastInputAt;
     lastInputAt = 0;
   }}
-  statusEl.textContent = `${{mirrorMode ? 'Mirror' : 'Web'}} ${{Math.round(dispW)}}x${{Math.round(dispH)}} | F#${{frameId}} | RTT ${{lastRttMs.toFixed(1)}}ms | ${{(buf.byteLength/1024).toFixed(1)}}KB`;
+  statusEl.textContent = `${{mirrorMode ? 'Mirror' : 'Web'}} ${{Math.round(dispW)}}x${{Math.round(dispH)}} | F#${{frameId}} | ${{compLabel}} ${{(buf.byteLength/1024).toFixed(1)}}KB | RTT ${{lastRttMs.toFixed(1)}}ms`;
 }}
 
 function mapMouse(e) {{
@@ -572,7 +665,7 @@ class WebBridge:
         port: int = 8765,
         token: str | None = None,
         mirror_mode: bool = True,
-        compress: bool = False,
+        default_compress: str = "zstd",
         on_wake: Callable[[], None] | None = None,
     ) -> None:
         self.title = title
@@ -580,12 +673,13 @@ class WebBridge:
         self.host: str = resolve_web_bind_host(host, self.token)
         self.port: int = int(port)
         self.mirror_mode: bool = bool(mirror_mode)
-        self.compress: bool = bool(compress)
+        self.default_compress: str = resolve_compress_mode(default_compress)
         self._on_wake = on_wake
 
         self._runner: Any = None
         self._site: Any = None
         self._clients: set[Any] = set()
+        self._client_modes: dict[Any, str] = {}
         self._new_clients: set[Any] = set()
         self._input_queue: deque[dict[str, Any]] = deque()
         self._pending_gl_tex_pkts: list[bytes] = []
@@ -682,14 +776,26 @@ class WebBridge:
             err = "Invalid access token." if provided else ""
             return web.Response(text=_build_auth_html(self.title, err), content_type="text/html", status=401 if provided else 200)
 
+        async def handle_fzstd(_request: Any) -> Any:
+            js_text = _FZSTD_JS_PATH.read_text(encoding="utf-8") if _FZSTD_JS_PATH.is_file() else ""
+            return web.Response(
+                text=js_text,
+                content_type="application/javascript",
+                headers={"Cache-Control": "public, max-age=86400"},
+            )
+
         async def handle_ws(request: Any) -> Any:
             provided = request.query.get("token") or request.cookies.get(_COOKIE_NAME)
             if not check_web_access(remote=request.remote, web_token=self.token, provided_token=provided):
                 return web.Response(status=403, text="Forbidden")
 
+            req_comp = request.query.get("compress")
+            mode = resolve_compress_mode(req_comp if req_comp is not None else self.default_compress)
+
             ws = web.WebSocketResponse(max_msg_size=16 * 1024 * 1024)
             await ws.prepare(request)
             self._clients.add(ws)
+            self._client_modes[ws] = mode
             self._new_clients.add(ws)
             self.settle_frames = max(self.settle_frames, 2)
             self._mark_dirty()
@@ -710,11 +816,13 @@ class WebBridge:
                         break
             finally:
                 self._clients.discard(ws)
+                self._client_modes.pop(ws, None)
                 self._new_clients.discard(ws)
             return ws
 
         app = web.Application()
         app.router.add_get("/", handle_index)
+        app.router.add_get("/fzstd.js", handle_fzstd)
         app.router.add_get("/ws", handle_ws)
         self._runner = web.AppRunner(app, access_log=None)
         await self._runner.setup()
@@ -728,6 +836,7 @@ class WebBridge:
             except Exception:
                 pass
         self._clients.clear()
+        self._client_modes.clear()
         self._new_clients.clear()
         if self._runner is not None:
             try:
@@ -847,8 +956,12 @@ class WebBridge:
                 pkts.append(_pack_texture_packet(TEX_OP_DESTROY, old_tid, 0, 0, 0, 0))
         return pkts
 
-    def serialize_draw_data(self, dd: Any) -> tuple[list[bytes], bytes]:
-        """Serialize current ``ImDrawData`` into ``(texture_packets, frame_packet)``."""
+    def serialize_draw_data(
+        self,
+        dd: Any,
+        modes: set[str] | None = None,
+    ) -> tuple[list[bytes], dict[str, bytes]]:
+        """Serialize current ``ImDrawData`` into ``(texture_packets, {mode: frame_packet})``."""
         if self.mirror_mode:
             tex_pkts = self._collect_mirror_textures(dd)
         else:
@@ -858,9 +971,14 @@ class WebBridge:
             tex_pkts.extend(self._pending_gl_tex_pkts)
             self._pending_gl_tex_pkts.clear()
 
-        payload = bytearray()
+        want_modes = set(modes) if modes else {self.default_compress}
+        need_raw = "none" in want_modes
+        need_shuffled = bool(want_modes & {"zstd", "lz4"})
+
         cmd_lists = dd.cmd_lists
-        payload.extend(struct.pack("<H", len(cmd_lists)))
+        raw_payload = bytearray(struct.pack("<H", len(cmd_lists))) if need_raw else None
+        shuf_payload = bytearray(struct.pack("<H", len(cmd_lists))) if need_shuffled else None
+
         for dl in cmd_lists:
             vtx_n = dl.vtx_buffer.size()
             idx_n = dl.idx_buffer.size()
@@ -886,20 +1004,20 @@ class WebBridge:
                 )
                 cmd_n += 1
 
-            payload.extend(_LIST_HDR.pack(vtx_n, idx_n, cmd_n))
-            if vtx_n > 0:
-                payload.extend(ctypes.string_at(dl.vtx_buffer.data_address(), vtx_n * 20))
-            if idx_n > 0:
-                payload.extend(ctypes.string_at(dl.idx_buffer.data_address(), idx_n * 4))
-            payload.extend(cmds_packed)
+            lhdr = _LIST_HDR.pack(vtx_n, idx_n, cmd_n)
+            vtx_raw = ctypes.string_at(dl.vtx_buffer.data_address(), vtx_n * 20) if vtx_n > 0 else b""
+            idx_raw = ctypes.string_at(dl.idx_buffer.data_address(), idx_n * 4) if idx_n > 0 else b""
 
-        body = bytes(payload)
-        compressed_flag = 0
-        if self.compress and len(body) > 256:
-            z = zlib.compress(body, level=1)
-            if len(z) < len(body):
-                body = z
-                compressed_flag = 1
+            if raw_payload is not None:
+                raw_payload.extend(lhdr)
+                raw_payload.extend(vtx_raw)
+                raw_payload.extend(idx_raw)
+                raw_payload.extend(cmds_packed)
+            if shuf_payload is not None:
+                shuf_payload.extend(lhdr)
+                shuf_payload.extend(_shuffle_bytes(vtx_raw, 20))
+                shuf_payload.extend(_shuffle_bytes(idx_raw, 4))
+                shuf_payload.extend(cmds_packed)
 
         self._frame_id += 1
         io = imgui.get_io()
@@ -907,22 +1025,40 @@ class WebBridge:
         ime_data = imgui.get_current_context().platform_ime_data
         want_ime = bool(io.want_text_input or ime_data.want_visible or ime_data.want_text_input)
         flags_word = cursor | (0x100 if want_ime else 0) | (0x200 if self.mirror_mode else 0)
-        hdr = _FRAME_HDR.pack(
-            PKT_FRAME,
-            compressed_flag,
-            float(dd.display_pos.x),
-            float(dd.display_pos.y),
-            float(dd.display_size.x),
-            float(dd.display_size.y),
-            float(dd.framebuffer_scale.x),
-            float(dd.framebuffer_scale.y),
-            self._frame_id,
-            flags_word,
-            float(ime_data.input_pos.x),
-            float(ime_data.input_pos.y),
-            float(ime_data.input_line_height),
-        )
-        return tex_pkts, hdr + body
+
+        def _make_pkt(comp_code: int, body: bytes) -> bytes:
+            hdr = _FRAME_HDR.pack(
+                PKT_FRAME,
+                comp_code,
+                float(dd.display_pos.x),
+                float(dd.display_pos.y),
+                float(dd.display_size.x),
+                float(dd.display_size.y),
+                float(dd.framebuffer_scale.x),
+                float(dd.framebuffer_scale.y),
+                self._frame_id,
+                flags_word,
+                float(ime_data.input_pos.x),
+                float(ime_data.input_pos.y),
+                float(ime_data.input_line_height),
+            )
+            return hdr + body
+
+        shuf_bytes = bytes(shuf_payload) if shuf_payload is not None else b""
+        frame_pkts: dict[str, bytes] = {}
+        for m in want_modes:
+            if m == "zstd" and _zstd_compress_fn is not None:
+                frame_pkts[m] = _make_pkt(COMP_ZSTD_SHUFFLE, _zstd_compress_fn(shuf_bytes))
+            elif m == "lz4" and _lz4_compress_fn is not None:
+                frame_pkts[m] = _make_pkt(COMP_LZ4_SHUFFLE, _lz4_compress_fn(shuf_bytes))
+            else:
+                if raw_payload is None:
+                    # Fallback if requested codec wasn't available
+                    raw_body = shuf_bytes
+                    frame_pkts[m] = _make_pkt(COMP_NONE, raw_body)
+                else:
+                    frame_pkts[m] = _make_pkt(COMP_NONE, bytes(raw_payload))
+        return tex_pkts, frame_pkts
 
     def _build_full_texture_sync(self) -> list[bytes]:
         pkts: list[bytes] = []
@@ -932,18 +1068,22 @@ class WebBridge:
             pkts.append(_pack_texture_packet(TEX_OP_CREATE, tid, 0, 0, w, h, raw, nearest=nearest))
         return pkts
 
+    def _active_modes(self) -> set[str]:
+        modes = {self._client_modes.get(ws, self.default_compress) for ws in self._clients}
+        return modes or {self.default_compress}
+
     def schedule_broadcast(self, dd: Any) -> None:
         """Capture ``ImDrawData`` synchronously and schedule async WebSocket broadcast (mirror mode)."""
         if not self._clients or dd is None:
             return
-        tex_pkts, frame_pkt = self.serialize_draw_data(dd)
+        tex_pkts, frame_pkts = self.serialize_draw_data(dd, modes=self._active_modes())
         new_clients = list(self._new_clients)
         self._new_clients.clear()
         full_sync = self._build_full_texture_sync() if new_clients else []
         existing = [ws for ws in self._clients if ws not in new_clients]
         try:
             loop = asyncio.get_running_loop()
-            loop.create_task(self._send_batch(existing, new_clients, full_sync, tex_pkts, frame_pkt))
+            loop.create_task(self._send_batch(existing, new_clients, full_sync, tex_pkts, frame_pkts))
         except RuntimeError:
             pass
 
@@ -952,14 +1092,15 @@ class WebBridge:
         if dd is None:
             return
         # Always process ImTextureData in headless mode even if 0 clients connected
-        tex_pkts, frame_pkt = self.serialize_draw_data(dd)
         if not self._clients:
+            self._collect_headless_textures(dd)
             return
+        tex_pkts, frame_pkts = self.serialize_draw_data(dd, modes=self._active_modes())
         new_clients = list(self._new_clients)
         self._new_clients.clear()
         full_sync = self._build_full_texture_sync() if new_clients else []
         existing = [ws for ws in self._clients if ws not in new_clients]
-        await self._send_batch(existing, new_clients, full_sync, tex_pkts, frame_pkt)
+        await self._send_batch(existing, new_clients, full_sync, tex_pkts, frame_pkts)
 
     async def _send_batch(
         self,
@@ -967,27 +1108,34 @@ class WebBridge:
         new_clients: list[Any],
         full_sync: list[bytes],
         tex_pkts: list[bytes],
-        frame_pkt: bytes,
+        frame_pkts: dict[str, bytes],
     ) -> None:
+        default_pkt = next(iter(frame_pkts.values()))
         for ws in new_clients:
             if ws.closed:
                 continue
+            mode = self._client_modes.get(ws, self.default_compress)
+            fpkt = frame_pkts.get(mode, default_pkt)
             try:
                 for p in full_sync:
                     await ws.send_bytes(p)
-                await ws.send_bytes(frame_pkt)
+                await ws.send_bytes(fpkt)
             except Exception:
                 self._clients.discard(ws)
+                self._client_modes.pop(ws, None)
 
         for ws in existing:
             if ws.closed:
                 continue
+            mode = self._client_modes.get(ws, self.default_compress)
+            fpkt = frame_pkts.get(mode, default_pkt)
             try:
                 for p in tex_pkts:
                     await ws.send_bytes(p)
-                await ws.send_bytes(frame_pkt)
+                await ws.send_bytes(fpkt)
             except Exception:
                 self._clients.discard(ws)
+                self._client_modes.pop(ws, None)
 
     async def wait_next_frame(self, *, active_fps: float = 30.0, idle_timeout: float = 0.25, busy: bool = False) -> None:
         if self._dirty_event is None:
