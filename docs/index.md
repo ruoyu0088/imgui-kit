@@ -9,7 +9,8 @@ A lightweight desktop application shell and reusable widget toolkit built on top
 - **Composable Widget Classes**: `TabControl`, `Toolbar`, `IconButton`, `ToolbarCombo`, `DataTable`, `DataGrid`, `SplitPane`, `LogConsole`, `PathPicker`, `Card`/`CollapsibleCard`, `ModalDialog`/`MessageDialog`/`ProgressModal`/`ShortcutDialog`, `StatusBadge`/`StatusBar`, `ImagePreview`, `CodeEditor`, `ToastManager`, `FormGrid`, `DataForm`/`FieldSpec`, `SearchInput`, `ColorPickerButton`, `CommandPalette`, `TreeView`, and `MetricCard`/`Sparkline`.
 - **Typed `Signal` / Slot System**: constructor callback sugar + Qt-style multi-listener `connect()` + thread-safe `emit_queued()` drained automatically on the ImGui UI thread.
 - **Windows Font Discovery & Live Reload**: CJK + symbol fallback merge chain, independent UI/monospace fonts, numeric `int_stepper` size controls, and zero-restart reloading.
-- **Zero-Dependency Utilities**: `GLTexture` (`opengl32`), PNG/ICO taskbar icons, atomic JSON `AppSettings`, non-blocking `NativeFileDialogManager`, and headless PNG screenshot testing.
+- **Zero-Dependency Utilities**: `GLTexture` (`opengl32`), PNG/ICO taskbar icons, atomic JSON `AppSettings`, non-blocking `NativeFileDialogManager`, native Win32 system tray & single-instance guard, and headless PNG screenshot testing.
+- **Pure-Python WebGL2 Remote UI (`imgui-kit[web]`)**: run any `DesktopApp` in Local, Local+Web mirror, or Headless Web-only mode via `web_port` / `web_only` / `web_token`, with offline `fzstd` byte-shuffle+Zstd compression (`?compress=zstd|lz4|none`), IME cursor tracking, and automatic `GLTexture` mirroring.
 
 ---
 
@@ -19,6 +20,8 @@ Install from PyPI:
 
 ```bash
 pip install imgui-kit
+# With optional WebGL2 remote UI support:
+pip install "imgui-kit[web]"
 ```
 
 Or install the latest development version from GitHub:
@@ -43,6 +46,10 @@ Launch the built-in showcase app to explore every widget, theme, language, and s
 python -m imgui_kit.demo
 # or:
 imgui-kit-demo --theme nord --lang en
+
+# Local + WebGL2 remote mirror / Headless Web-only:
+imgui-kit-demo --web-port 8765 --web-token mysecret
+imgui-kit-demo --web-port 8765 --web-only --web-token mysecret
 ```
 
 ### Requirements

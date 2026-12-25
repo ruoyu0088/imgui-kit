@@ -62,6 +62,51 @@ def render_topbar_extra(self) -> None:
 | `on_fonts_reloaded()` | Right after a zero-restart live font reload completes. |
 | `on_settings_save()` | Right before `self.settings.save()` writes to disk. |
 | `on_before_exit()` | On shutdown before textures, icons, and Win32 subclass are cleaned up. |
+| `on_second_instance()` | On the UI thread when a second launch wakes and restores this window. |
+| `on_tray_menu_items()` | Return extra `(label, callback)` entries for the native Win32 system tray context menu. |
 | `is_busy()` | Return `True` while background work/animations need full `fps_max`. |
 | `render_body()` | Main UI content below the integrated topbar. |
 | `render_modals()` | App-specific popups and modal dialogs. |
+
+## System Tray & Single Instance
+
+Enable optional single-instance protection (`single_instance=True`) and minimize-to-tray (`minimize_to_tray=True` / `close_to_tray=True`) with zero external dependencies:
+
+```python
+class MyTrayApp(DesktopApp):
+    def __init__(self) -> None:
+        super().__init__(
+            app_id="Example.MyTrayApp",
+            title="My Tray App",
+            minimize_to_tray=True,  # automatically enables single_instance=True
+        )
+
+    def on_second_instance(self) -> None:
+        self.toast("Restored existing window!", "info")
+
+    def on_tray_menu_items(self):
+        return [("Switch to Nord", lambda: self.request_theme("nord"))]
+```
+
+- When `minimize_to_tray=True` (or `close_to_tray=True`), `single_instance` is automatically enabled so relaunching the executable restores the hidden window.
+- When only `single_instance=True` is set, the system tray is not enabled.
+
+## Remote WebGL2 UI Modes (`imgui-kit[web]`)
+
+Any existing `DesktopApp` subclass can be served to browsers via pure-Python WebGL2 streaming (zero C/C++ compilation) after installing the optional `web` extra (`pip install "imgui-kit[web]"`):
+
+```python
+app = MyApp()
+
+# 1. Local desktop only (default)
+app.run()
+
+# 2. Local + Web mirror (same UI shared; loopback-only without token, LAN-accessible with web_token)
+app.run(web_port=8765, web_token="mysecret")
+
+# 3. Headless Web-only (no OS window or OpenGL context; GLTexture & fonts stream automatically)
+app.run(web_port=8765, web_only=True, web_token="mysecret")
+```
+
+- **Security**: Without `web_token`, the server binds `127.0.0.1` by default and rejects non-loopback peers with HTTP `403`. Setting `web_token` binds `0.0.0.0` by default and requires `?token=...` or the built-in login prompt.
+- **Compression**: Frames default to 20B/4B byte-shuffle + Zstd (`fzstd` bundled offline) and can be switched per browser tab via URL query: `?compress=zstd` (default), `?compress=lz4` (optional `lz4` package), or `?compress=none`.

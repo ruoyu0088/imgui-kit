@@ -431,7 +431,8 @@ run_screenshot_test(
 | `imgui_kit.fonts` | `FontManager`, `FontEntry`, `discover_windows_fonts`, live reload & Font Settings modal. |
 | `imgui_kit.dialogs` | `NativeFileDialogManager` non-blocking file/folder pickers. |
 | `imgui_kit.settings` | `AppSettings` and `default_settings_path` atomic JSON settings store. |
-| `imgui_kit.gl_texture` | `GLTexture` zero-dependency OpenGL 2D RGBA texture wrapper. |
-| `imgui_kit.win32` | `NativeFramelessWindow` (Chrome/VS Code-style Aero Snap), Win11 rounded corners/borders, PNG/ICO window icons. |
+| `imgui_kit.gl_texture` | `GLTexture` zero-dependency OpenGL 2D RGBA texture wrapper (with virtual/mirror WebGL2 bridge). |
+| `imgui_kit.web` | Pure-Python `WebBridge` HTTP + WebSocket WebGL2 remote UI server (`local+web` mirror and headless `web-only` modes). |
+| `imgui_kit.win32` | `NativeFramelessWindow` (Chrome/VS Code-style Aero Snap), `SingleInstanceGuard`, `SystemTrayIcon`, Win11 rounded corners/borders, PNG/ICO window icons. |
 | `imgui_kit.testing` | `run_screenshot_test` and `save_rgba_png` hidden-window PNG capture. |
 | `imgui_kit.demo` | Interactive showcase app (`python -m imgui_kit.demo`) demonstrating every widget and feature. |
