@@ -102,6 +102,43 @@ class WebModeTests(unittest.TestCase):
         self.assertFalse(app.is_web_only)
         self.assertIsNone(app.web_url)
 
+    def test_web_only_rapid_compress_mode_reconnects(self) -> None:
+        """Simulate rapidly switching ?compress=zstd / none / lz4 across reconnects."""
+        import asyncio
+        import aiohttp
+        from imgui_kit.demo import ImGuiKitDemoApp
+
+        async def _run() -> None:
+            port = _free_port()
+            app = ImGuiKitDemoApp(initial_theme="dark", initial_lang="zh")
+            server_task = asyncio.create_task(
+                app.run_async(web_port=port, web_host="127.0.0.1", web_only=True)
+            )
+            # Wait briefly for aiohttp server to listen
+            for _ in range(40):
+                if app.web_url is not None:
+                    break
+                await asyncio.sleep(0.05)
+            try:
+                async with aiohttp.ClientSession() as sess:
+                    for mode in ("zstd", "none", "lz4", "zstd", "none", "zstd"):
+                        async with sess.ws_connect(f"http://127.0.0.1:{port}/ws?compress={mode}") as ws:
+                            await ws.send_json({"t": "rs", "w": 800, "h": 600, "dpr": 1})
+                            got_frame = False
+                            for _ in range(10):
+                                msg = await asyncio.wait_for(ws.receive(), timeout=2.0)
+                                if msg.type == aiohttp.WSMsgType.BINARY and msg.data and msg.data[0] == 2:
+                                    got_frame = True
+                                    break
+                            self.assertTrue(got_frame, f"Did not receive frame after switching to compress={mode}")
+                            # Simulate clicking and immediately disconnecting mid-click
+                            await ws.send_json({"t": "mb", "b": 0, "d": True})
+            finally:
+                app.request_exit()
+                await asyncio.wait_for(server_task, timeout=5.0)
+
+        asyncio.run(_run())
+
 
 if __name__ == "__main__":
     unittest.main()

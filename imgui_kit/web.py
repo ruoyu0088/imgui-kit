@@ -197,7 +197,13 @@ def _pack_texture_packet(
     nearest: bool = False,
 ) -> bytes:
     flags = 1 if nearest else 0
-    return _TEX_HDR.pack(PKT_TEXTURE, op, int(tex_id), flags, int(x), int(y), int(w), int(h)) + pixels
+    payload = pixels
+    if payload and len(payload) >= 4096 and _zstd_compress_fn is not None:
+        z = _zstd_compress_fn(payload)
+        if len(z) < len(payload):
+            payload = z
+            flags |= 2  # bit1 = zstd-compressed RGBA payload
+    return _TEX_HDR.pack(PKT_TEXTURE, op, int(tex_id), flags, int(x), int(y), int(w), int(h)) + payload
 
 
 def _build_auth_html(title: str, error_msg: str = "") -> str:
@@ -380,7 +386,10 @@ function handleTexturePacket(buf) {{
   const y = dv.getUint16(12, true);
   const w = dv.getUint16(14, true);
   const h = dv.getUint16(16, true);
-  const pixels = new Uint8Array(buf, 18);
+  let pixels = new Uint8Array(buf, 18);
+  if ((flags & 2) && pixels.length > 0) {{
+    pixels = fzstd.decompress(pixels);
+  }}
   const filt = (flags & 1) ? gl.NEAREST : gl.LINEAR;
 
   if (op === 1) {{
@@ -702,9 +711,12 @@ class WebBridge:
         self._clients: set[Any] = set()
         self._client_modes: dict[Any, str] = {}
         self._new_clients: set[Any] = set()
-        self._send_lock: asyncio.Lock | None = None
         self._input_queue: deque[dict[str, Any]] = deque()
         self._pending_gl_tex_pkts: list[bytes] = []
+        self._pending_mirror_tex_pkts: list[bytes] = []
+        self._latest_mirror_frame: dict[str, bytes] | None = None
+        self._mirror_send_event: asyncio.Event | None = None
+        self._mirror_sender_task: asyncio.Task[Any] | None = None
         self._last_input_time: float = 0.0
         self._frame_id: int = 0
         self._next_imgui_tex_id: int = 1
@@ -771,7 +783,9 @@ class WebBridge:
 
         self._dirty_event = asyncio.Event()
         self._dirty_event.set()
-        self._send_lock = asyncio.Lock()
+        self._mirror_send_event = asyncio.Event()
+        if self.mirror_mode:
+            self._mirror_sender_task = asyncio.create_task(self._mirror_sender_loop())
         configure_web_texture_bridge(
             virtual_mode=not self.mirror_mode,
             cache_enabled=True,
@@ -846,6 +860,8 @@ class WebBridge:
                 self._clients.discard(ws)
                 self._client_modes.pop(ws, None)
                 self._new_clients.discard(ws)
+                self._input_queue.append({"t": "reset_input"})
+                self._mark_dirty()
             return ws
 
         app = web.Application()
@@ -858,6 +874,13 @@ class WebBridge:
         await self._site.start()
 
     async def stop(self) -> None:
+        if self._mirror_sender_task is not None:
+            self._mirror_sender_task.cancel()
+            try:
+                await self._mirror_sender_task
+            except (asyncio.CancelledError, Exception):
+                pass
+            self._mirror_sender_task = None
         for ws in list(self._clients):
             try:
                 await ws.close()
@@ -866,6 +889,8 @@ class WebBridge:
         self._clients.clear()
         self._client_modes.clear()
         self._new_clients.clear()
+        self._pending_mirror_tex_pkts.clear()
+        self._latest_mirror_frame = None
         if self._runner is not None:
             try:
                 await self._runner.cleanup()
@@ -910,6 +935,13 @@ class WebBridge:
             elif t == "txt":
                 for c in str(ev.get("s", "")):
                     io.add_input_character(ord(c))
+            elif t == "reset_input":
+                for b in (0, 1, 2):
+                    io.add_mouse_button_event(b, False)
+                io.add_key_event(imgui.Key.mod_ctrl, False)
+                io.add_key_event(imgui.Key.mod_shift, False)
+                io.add_key_event(imgui.Key.mod_alt, False)
+                io.add_key_event(imgui.Key.mod_super, False)
             elif t == "rs" and not self.mirror_mode:
                 w = max(1, int(ev["w"]))
                 h = max(1, int(ev["h"]))
@@ -999,7 +1031,7 @@ class WebBridge:
             tex_pkts.extend(self._pending_gl_tex_pkts)
             self._pending_gl_tex_pkts.clear()
 
-        want_modes = set(modes) if modes else {self.default_compress}
+        want_modes = {resolve_compress_mode(m) for m in (modes or {self.default_compress})}
         need_raw = "none" in want_modes
         need_shuffled = bool(want_modes & {"zstd", "lz4"})
 
@@ -1100,22 +1132,36 @@ class WebBridge:
         modes = {self._client_modes.get(ws, self.default_compress) for ws in self._clients}
         return modes or {self.default_compress}
 
+    async def _mirror_sender_loop(self) -> None:
+        """Single-consumer background sender for mirror mode (drops stale frames, never piles up tasks)."""
+        assert self._mirror_send_event is not None
+        while True:
+            await self._mirror_send_event.wait()
+            self._mirror_send_event.clear()
+            frame_pkts = self._latest_mirror_frame
+            self._latest_mirror_frame = None
+            tex_pkts = self._pending_mirror_tex_pkts
+            self._pending_mirror_tex_pkts = []
+            if not frame_pkts or not self._clients:
+                continue
+            new_clients = list(self._new_clients)
+            self._new_clients.clear()
+            full_sync = self._build_full_texture_sync() if new_clients else []
+            existing = [ws for ws in list(self._clients) if ws not in new_clients]
+            await self._send_batch(existing, new_clients, full_sync, tex_pkts, frame_pkts)
+
     def schedule_broadcast(self, dd: Any) -> None:
-        """Capture ``ImDrawData`` synchronously and schedule async WebSocket broadcast (mirror mode)."""
+        """Capture ``ImDrawData`` synchronously and hand latest frame to the single mirror sender."""
         if not self._clients or dd is None:
             return
         if dd.display_size.x <= 0.0 or dd.display_size.y <= 0.0 or len(dd.cmd_lists) == 0:
             return
         tex_pkts, frame_pkts = self.serialize_draw_data(dd, modes=self._active_modes())
-        new_clients = list(self._new_clients)
-        self._new_clients.clear()
-        full_sync = self._build_full_texture_sync() if new_clients else []
-        existing = [ws for ws in self._clients if ws not in new_clients]
-        try:
-            loop = asyncio.get_running_loop()
-            loop.create_task(self._send_batch(existing, new_clients, full_sync, tex_pkts, frame_pkts))
-        except RuntimeError:
-            pass
+        if tex_pkts:
+            self._pending_mirror_tex_pkts.extend(tex_pkts)
+        self._latest_mirror_frame = frame_pkts
+        if self._mirror_send_event is not None:
+            self._mirror_send_event.set()
 
     async def broadcast_now(self, dd: Any) -> None:
         """Capture ``ImDrawData`` and await WebSocket delivery (headless mode)."""
@@ -1132,8 +1178,25 @@ class WebBridge:
         new_clients = list(self._new_clients)
         self._new_clients.clear()
         full_sync = self._build_full_texture_sync() if new_clients else []
-        existing = [ws for ws in self._clients if ws not in new_clients]
+        existing = [ws for ws in list(self._clients) if ws not in new_clients]
         await self._send_batch(existing, new_clients, full_sync, tex_pkts, frame_pkts)
+
+    async def _safe_send_packets(self, ws: Any, packets: list[bytes]) -> bool:
+        if ws.closed:
+            return False
+        try:
+            for p in packets:
+                await asyncio.wait_for(ws.send_bytes(p), timeout=1.0)
+            return True
+        except Exception:
+            self._clients.discard(ws)
+            self._client_modes.pop(ws, None)
+            self._new_clients.discard(ws)
+            try:
+                await ws.close()
+            except Exception:
+                pass
+            return False
 
     async def _send_batch(
         self,
@@ -1143,39 +1206,16 @@ class WebBridge:
         tex_pkts: list[bytes],
         frame_pkts: dict[str, bytes],
     ) -> None:
-        lock = self._send_lock
-        if lock is not None:
-            await lock.acquire()
-        try:
-            default_pkt = next(iter(frame_pkts.values()))
-            for ws in new_clients:
-                if ws.closed:
-                    continue
-                mode = self._client_modes.get(ws, self.default_compress)
-                fpkt = frame_pkts.get(mode, default_pkt)
-                try:
-                    for p in full_sync:
-                        await ws.send_bytes(p)
-                    await ws.send_bytes(fpkt)
-                except Exception:
-                    self._clients.discard(ws)
-                    self._client_modes.pop(ws, None)
+        default_pkt = next(iter(frame_pkts.values()))
+        for ws in new_clients:
+            mode = self._client_modes.get(ws, self.default_compress)
+            fpkt = frame_pkts.get(mode, default_pkt)
+            await self._safe_send_packets(ws, [*full_sync, fpkt])
 
-            for ws in existing:
-                if ws.closed:
-                    continue
-                mode = self._client_modes.get(ws, self.default_compress)
-                fpkt = frame_pkts.get(mode, default_pkt)
-                try:
-                    for p in tex_pkts:
-                        await ws.send_bytes(p)
-                    await ws.send_bytes(fpkt)
-                except Exception:
-                    self._clients.discard(ws)
-                    self._client_modes.pop(ws, None)
-        finally:
-            if lock is not None:
-                lock.release()
+        for ws in existing:
+            mode = self._client_modes.get(ws, self.default_compress)
+            fpkt = frame_pkts.get(mode, default_pkt)
+            await self._safe_send_packets(ws, [*tex_pkts, fpkt])
 
     async def wait_next_frame(self, *, active_fps: float = 30.0, idle_timeout: float = 0.25, busy: bool = False) -> None:
         if self._dirty_event is None:
