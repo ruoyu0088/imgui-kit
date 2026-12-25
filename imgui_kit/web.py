@@ -30,7 +30,6 @@ import time
 from typing import Any, Callable
 
 from imgui_bundle import imgui
-import numpy as np
 
 from .gl_texture import configure_web_texture_bridge, get_cached_textures
 
@@ -98,7 +97,7 @@ def resolve_compress_mode(requested: str | None = None) -> str:
 def _shuffle_bytes(raw: bytes, stride: int) -> bytes:
     if not raw:
         return b""
-    return np.frombuffer(raw, dtype=np.uint8).reshape(-1, stride).T.tobytes()
+    return b"".join(raw[i::stride] for i in range(stride))
 
 # <BBIIHHHH>: type(1), op(1..3), tex_id(u32), tex_flags(u32: bit0=nearest), x(u16), y(u16), w(u16), h(u16)
 _TEX_HDR = struct.Struct("<BBIIHHHH")

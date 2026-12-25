@@ -64,9 +64,12 @@ class WebModeTests(unittest.TestCase):
 
     def test_compress_mode_resolution_and_zstd_shuffle_roundtrip(self) -> None:
         from imgui_bundle import imgui
+        from imgui_kit.web import _zstd_compress_fn
 
         self.assertEqual(resolve_compress_mode("none"), "none")
         self.assertEqual(resolve_compress_mode("raw"), "none")
+        if _zstd_compress_fn is None:
+            self.skipTest("zstd backend not available on this Python version")
         self.assertEqual(resolve_compress_mode("zstd"), "zstd")
 
         ctx = imgui.create_context()
