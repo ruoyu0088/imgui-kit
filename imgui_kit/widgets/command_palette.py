@@ -7,6 +7,7 @@ from typing import Callable, Sequence
 
 from imgui_bundle import ImVec2, imgui
 
+from ..pinyin import MIN_SCORE, fuzzy_pinyin_score
 from ..signals import Signal
 from ..theme import ThemePalette, u32, with_alpha
 from .base import TextOrFn, current_lang, current_theme, resolve_text
@@ -38,6 +39,7 @@ class CommandPalette:
         commands: Sequence[CommandItem] = (),
         *,
         ctrl_k_shortcut: bool = True,
+        pinyin_search: bool = True,
         width: float = 540.0,
         max_height: float = 340.0,
         on_execute: Callable[[CommandItem], None] | None = None,
@@ -45,6 +47,7 @@ class CommandPalette:
         self.id = id
         self.commands: list[CommandItem] = list(commands)
         self.ctrl_k_shortcut = bool(ctrl_k_shortcut)
+        self.pinyin_search = bool(pinyin_search)
         self.width = float(width)
         self.max_height = float(max_height)
 
@@ -73,17 +76,39 @@ class CommandPalette:
         self._focus_input = True
 
     def filter_commands(self, query: str) -> list[CommandItem]:
-        """Return all commands matching every whitespace-separated token in ``query``."""
+        """Return commands matching ``query`` (supports Chinese full/initials/fuzzy pinyin when enabled)."""
         q = query.strip().lower()
         if not q:
             return list(self.commands)
         tokens = q.split()
-        out: list[CommandItem] = []
-        for cmd in self.commands:
-            hay = f"{resolve_text(cmd.category)} {resolve_text(cmd.title)} {cmd.keywords} {cmd.shortcut}".lower()
-            if all(tok in hay for tok in tokens):
-                out.append(cmd)
-        return out
+        if not self.pinyin_search:
+            out: list[CommandItem] = []
+            for cmd in self.commands:
+                hay = f"{resolve_text(cmd.category)} {resolve_text(cmd.title)} {cmd.keywords} {cmd.shortcut}".lower()
+                if all(tok in hay for tok in tokens):
+                    out.append(cmd)
+            return out
+
+        scored: list[tuple[int, int, CommandItem]] = []
+        for idx, cmd in enumerate(self.commands):
+            hay = f"{resolve_text(cmd.category)} {resolve_text(cmd.title)} {cmd.keywords} {cmd.shortcut}"
+            hay_low = hay.lower()
+            total = 0
+            matched = True
+            for tok in tokens:
+                if tok in hay_low:
+                    total += 100
+                else:
+                    sc = fuzzy_pinyin_score(tok, hay)
+                    if sc >= MIN_SCORE:
+                        total += sc
+                    else:
+                        matched = False
+                        break
+            if matched:
+                scored.append((total, -idx, cmd))
+        scored.sort(key=lambda x: (-x[0], -x[1]))
+        return [x[2] for x in scored]
 
     def render(self, *, theme: ThemePalette | None = None, lang: str | None = None) -> None:
         """Handle ``Ctrl+K`` and render the command palette modal when open."""

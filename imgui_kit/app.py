@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import subprocess
 import sys
 import time
 from typing import Any, Callable, Mapping
@@ -173,6 +174,7 @@ class DesktopApp:
         self._web_bridge: Any = None
         self._web_only_active: bool = False
         self._web_exit_requested: bool = False
+        self.restart_requested: bool = False
 
         # Native Win32 frameless subclass (Aero Snap, Win+Up/Down/Left/Right, edge dock)
         self._native_frameless = NativeFramelessWindow(min_size=self.min_size, resize_margin=7)
@@ -244,6 +246,26 @@ class DesktopApp:
         if self.runner_params is not None:
             self.runner_params.app_shall_exit = True
 
+    def request_restart(self) -> None:
+        """Request graceful exit followed by spawning a fresh process with ``sys.argv``."""
+        self.restart_requested = True
+        self.request_exit()
+
+    def set_min_size(self, width: int, height: int) -> None:
+        """Dynamically update minimum window size (synced to ``NativeFramelessWindow``)."""
+        self.min_size = (max(1, int(width)), max(1, int(height)))
+        if getattr(self, "_native_frameless", None) is not None:
+            self._native_frameless.min_size = self.min_size
+
+    def clear_input_state(self) -> None:
+        """Clear ImGui's held keys and pending input event queue (prevents stuck keys across hide/show)."""
+        try:
+            io = imgui.get_io()
+            io.clear_input_keys()
+            io.clear_events_queue()
+        except Exception:
+            pass
+
     @property
     def is_web_only(self) -> bool:
         """Return ``True`` while running in headless Web-only mode (no OS window)."""
@@ -301,6 +323,7 @@ class DesktopApp:
             return False
         if not self._in_tray:
             self.save_settings()
+        self.clear_input_state()
         self._in_tray = True
         hide_window(self._hwnd)
         return True
@@ -308,6 +331,7 @@ class DesktopApp:
     def restore_from_tray(self) -> None:
         """Restore and focus the main window from the system tray or minimized state."""
         self._in_tray = False
+        self.clear_input_state()
         if self._hwnd and not self._hidden:
             restore_and_focus_window(self._hwnd)
 
@@ -1225,3 +1249,13 @@ class DesktopApp:
                 web_token=web_token,
             )
         )
+        if self.restart_requested and not hidden:
+            flags = (
+                getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                | getattr(subprocess, "DETACHED_PROCESS", 0)
+            )
+            subprocess.Popen(
+                [sys.executable, *sys.argv],
+                creationflags=flags,
+                close_fds=True,
+            )

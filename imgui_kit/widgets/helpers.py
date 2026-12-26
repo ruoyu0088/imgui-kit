@@ -428,3 +428,108 @@ def grab_clipboard_rgb() -> Any:
     except Exception:
         pass
     return None
+
+
+def _calc_exact_text_width(text: str) -> float:
+    return float(imgui.calc_text_size(text, False).x)
+
+
+def _trim_exact_width(text: str, max_w: float) -> str:
+    if max_w <= 8.0 or _calc_exact_text_width(text) <= max_w:
+        return text
+    lo, hi = 1, len(text)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if _calc_exact_text_width(text[:mid] + "…") <= max_w:
+            lo = mid
+        else:
+            hi = mid - 1
+    return text[:lo] + "…"
+
+
+def wrap_lines_to_width(
+    lines: list[str],
+    max_w: float,
+    max_lines: int,
+    *,
+    wrap: bool = True,
+) -> list[str]:
+    """Soft-wrap or truncate ``lines`` to fit ``max_w`` pixels within ``max_lines`` visual lines.
+
+    Uses ``imgui.calc_text_size(text, False)`` so literal ``##`` substrings are measured
+    accurately without ImGui ID truncation. Appends ``…`` on the last line when truncated.
+    """
+    limit = max(1, int(max_lines))
+    if not lines:
+        return [""]
+    if not wrap or max_w <= 24.0:
+        out = [_trim_exact_width(ln, max_w) for ln in lines[:limit]]
+        if len(lines) > limit and out and not out[-1].endswith("…"):
+            out[-1] = _trim_exact_width(out[-1] + " …", max_w)
+        return out or [""]
+
+    out: list[str] = []
+    for r_idx, raw_ln in enumerate(lines):
+        if len(out) >= limit:
+            break
+        if not raw_ln:
+            out.append("")
+            continue
+        rem = raw_ln
+        while rem and len(out) < limit:
+            has_more_after = r_idx < len(lines) - 1
+            is_last_slot = len(out) == limit - 1
+            if _calc_exact_text_width(rem) <= max_w:
+                if is_last_slot and has_more_after:
+                    out.append(_trim_exact_width(rem + " …", max_w))
+                else:
+                    out.append(rem)
+                rem = ""
+                break
+            if is_last_slot:
+                out.append(_trim_exact_width(rem, max_w))
+                rem = ""
+                break
+            lo, hi = 1, len(rem)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if _calc_exact_text_width(rem[:mid]) <= max_w:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            out.append(rem[:lo])
+            rem = rem[lo:]
+    return out or [""]
+
+
+def wrapped_tooltip(
+    text: str,
+    *,
+    max_width: float = 480.0,
+    max_chars: int = 2000,
+    theme: ThemePalette | None = None,
+) -> None:
+    """Render an auto-wrapping hover tooltip for long text with a muted truncation footer."""
+    if not text:
+        return
+    eff_limit = 20000 if max_chars <= 0 else max(1, int(max_chars))
+    truncated = len(text) > eff_limit
+    shown = text[:eff_limit] if truncated else text
+
+    imgui.begin_tooltip()
+    try:
+        imgui.push_text_wrap_pos(float(max_width))
+        try:
+            imgui.text_unformatted(shown)
+        finally:
+            imgui.pop_text_wrap_pos()
+        if truncated:
+            imgui.separator()
+            remaining = len(text) - eff_limit
+            footer = f"…… 共 {len(text)} 字，已显示前 {eff_limit} 字（剩余 {remaining} 字）"
+            if theme is not None:
+                imgui.text_colored(theme.text_muted, footer)
+            else:
+                imgui.text_disabled(footer)
+    finally:
+        imgui.end_tooltip()

@@ -1611,6 +1611,171 @@ class SystemTrayIcon:
         self._hwnd = 0
 
 
+# ---------------------------------------------------------------------------
+# Floating / overlay / sidebar / IME Win32 utilities (safe no-ops off Windows)
+# ---------------------------------------------------------------------------
+_GWL_EXSTYLE_EXT = -20
+_WS_EX_TOPMOST_EXT = 0x00000008
+_WS_EX_TOOLWINDOW_EXT = 0x00000080
+_WS_EX_APPWINDOW_EXT = 0x00040000
+_HWND_TOPMOST_EXT = -1
+_HWND_NOTOPMOST_EXT = -2
+_SWP_NOMOVE_EXT = 0x0002
+_SWP_FRAMECHANGED_EXT = 0x0020
+_MONITOR_DEFAULTTONEAREST_EXT = 2
+_IACE_DEFAULT = 0x0010
+
+if _IS_WIN:
+    class _MONITORINFO_EXT(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("rcMonitor", wintypes.RECT),
+            ("rcWork", wintypes.RECT),
+            ("dwFlags", wintypes.DWORD),
+        ]
+
+
+def set_toolwindow_style(hwnd: int, *, toolwindow: bool = True, topmost: bool = False) -> None:
+    """Toggle ``WS_EX_TOOLWINDOW`` (clearing ``WS_EX_APPWINDOW``) and ``WS_EX_TOPMOST``.
+
+    Useful for floating launchers, docked sidebars, and tool overlays so taskbar
+    entries and tiling window managers (such as Astur) do not capture the window.
+    Safe no-op on non-Windows platforms.
+    """
+    if not _IS_WIN or not hwnd:
+        return
+    try:
+        user32 = ctypes.windll.user32
+        user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.GetWindowLongW.restype = ctypes.c_long
+        user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
+        user32.SetWindowLongW.restype = ctypes.c_long
+        user32.SetWindowPos.argtypes = [
+            wintypes.HWND,
+            wintypes.HWND,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            wintypes.UINT,
+        ]
+        ex = int(user32.GetWindowLongW(hwnd, _GWL_EXSTYLE_EXT))
+        if toolwindow:
+            new_ex = (ex | _WS_EX_TOOLWINDOW_EXT) & ~_WS_EX_APPWINDOW_EXT
+        else:
+            new_ex = (ex & ~_WS_EX_TOOLWINDOW_EXT) | _WS_EX_APPWINDOW_EXT
+        if topmost:
+            new_ex |= _WS_EX_TOPMOST_EXT
+        else:
+            new_ex &= ~_WS_EX_TOPMOST_EXT
+        if new_ex != ex:
+            user32.SetWindowLongW(hwnd, _GWL_EXSTYLE_EXT, new_ex)
+        user32.SetWindowPos(
+            hwnd,
+            wintypes.HWND(_HWND_TOPMOST_EXT if topmost else _HWND_NOTOPMOST_EXT),
+            0,
+            0,
+            0,
+            0,
+            _SWP_NOMOVE_EXT | _SWP_NOSIZE | _SWP_NOACTIVATE | _SWP_FRAMECHANGED_EXT,
+        )
+    except Exception:
+        pass
+
+
+def get_active_monitor_work_rect() -> tuple[int, int, int, int]:
+    """Return ``(left, top, width, height)`` of the work area on the monitor containing the cursor.
+
+    Falls back to ``(0, 0, 1920, 1080)`` on non-Windows platforms or if the query fails.
+    """
+    if not _IS_WIN:
+        return (0, 0, 1920, 1080)
+    try:
+        user32 = ctypes.windll.user32
+        user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+        user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+        user32.MonitorFromPoint.restype = wintypes.HMONITOR
+        user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(_MONITORINFO_EXT)]
+        pt = wintypes.POINT()
+        user32.GetCursorPos(ctypes.byref(pt))
+        hmon = user32.MonitorFromPoint(pt, _MONITOR_DEFAULTTONEAREST_EXT)
+        if hmon:
+            mi = _MONITORINFO_EXT()
+            mi.cbSize = ctypes.sizeof(_MONITORINFO_EXT)
+            if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                r = mi.rcWork
+                return (int(r.left), int(r.top), int(r.right - r.left), int(r.bottom - r.top))
+    except Exception:
+        pass
+    return (0, 0, 1920, 1080)
+
+
+def force_focus_window(hwnd: int) -> None:
+    """Reliably bring ``hwnd`` to foreground and assign keyboard focus on Windows.
+
+    Uses ``AttachThreadInput`` + ``BringWindowToTop`` + ``SetForegroundWindow`` +
+    ``SetActiveWindow`` + ``SetFocus``, with a ``SwitchToThisWindow`` fallback.
+    Safe no-op on non-Windows platforms.
+    """
+    if not _IS_WIN or not hwnd:
+        return
+    try:
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+        user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+        user32.BringWindowToTop.argtypes = [wintypes.HWND]
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user32.SetActiveWindow.argtypes = [wintypes.HWND]
+        user32.SetFocus.argtypes = [wintypes.HWND]
+        user32.SwitchToThisWindow.argtypes = [wintypes.HWND, wintypes.BOOL]
+        kernel32.GetCurrentThreadId.restype = wintypes.DWORD
+
+        fg = int(user32.GetForegroundWindow() or 0)
+        cur_tid = int(kernel32.GetCurrentThreadId())
+        fg_tid = int(user32.GetWindowThreadProcessId(fg, None)) if fg else 0
+        attached = False
+        if fg_tid and fg_tid != cur_tid:
+            attached = bool(user32.AttachThreadInput(fg_tid, cur_tid, True))
+        try:
+            user32.BringWindowToTop(hwnd)
+            user32.SetForegroundWindow(hwnd)
+            user32.SetActiveWindow(hwnd)
+            user32.SetFocus(hwnd)
+        finally:
+            if attached:
+                user32.AttachThreadInput(fg_tid, cur_tid, False)
+        if int(user32.GetForegroundWindow() or 0) != hwnd:
+            try:
+                user32.SwitchToThisWindow(hwnd, True)
+                user32.SetForegroundWindow(hwnd)
+                user32.SetFocus(hwnd)
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
+def set_window_ime_enabled(hwnd: int, enabled: bool) -> None:
+    """Safely enable or disable IME on ``hwnd`` via ``ImmAssociateContextEx``.
+
+    Passing ``enabled=False`` detaches the IME context (``flags=0``) so direct
+    English ``WM_CHAR`` events are delivered without freezing TSF input on Win11.
+    Passing ``enabled=True`` re-attaches via ``IACE_DEFAULT``. Safe no-op off Windows.
+    """
+    if not _IS_WIN or not hwnd:
+        return
+    try:
+        imm32 = ctypes.windll.imm32
+        imm32.ImmAssociateContextEx.argtypes = [wintypes.HWND, wintypes.HANDLE, wintypes.DWORD]
+        imm32.ImmAssociateContextEx.restype = wintypes.BOOL
+        imm32.ImmAssociateContextEx(hwnd, 0, _IACE_DEFAULT if enabled else 0)
+    except Exception:
+        pass
+
+
 if __name__ == "__main__":
     import argparse
 

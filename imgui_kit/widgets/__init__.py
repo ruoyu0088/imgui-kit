@@ -36,6 +36,18 @@ from .helpers import (
     save_rows_csv,
     tooltip,
     trim_label,
+    wrap_lines_to_width,
+    wrapped_tooltip,
+)
+from .icons import (
+    COLOR_KEYS,
+    ICON_KEYS,
+    color_picker_combo,
+    draw_gear_icon,
+    draw_pin_icon,
+    draw_vector_icon,
+    icon_picker_combo,
+    resolve_semantic_color,
 )
 from .image_canvas import ImageCompareView, InteractiveImageCanvas
 from .image_preview import ImagePreview
@@ -49,6 +61,7 @@ from .svg_viewer import SvgViewer, repair_svg_xml
 from .table import Column, DataTable
 from .tabs import TabControl, TabItem, TabStyle
 from .toast import ToastItem, ToastManager, ToastTone
+from .toml_editor import TomlEditorPanel, TomlFileEntry
 from .toolbar import BUILTIN_ICONS, ButtonVariant, IconButton, IconDrawFn, Toolbar, ToolbarButton, ToolbarCombo, ToolbarItem
 from .tree import TreeNode, TreeView
 
@@ -115,15 +128,28 @@ __all__ = [
     "ToastTone",
     "ToastItem",
     "ToastManager",
+    "TomlFileEntry",
+    "TomlEditorPanel",
     "TreeNode",
     "TreeView",
     "MetricTone",
     "Sparkline",
     "MetricCard",
+    # Vector icons & pickers
+    "ICON_KEYS",
+    "COLOR_KEYS",
+    "resolve_semantic_color",
+    "draw_vector_icon",
+    "draw_gear_icon",
+    "draw_pin_icon",
+    "icon_picker_combo",
+    "color_picker_combo",
     # Low-level helpers (100% backwards-compatible)
     "trim_label",
+    "wrap_lines_to_width",
     "center_next_modal",
     "tooltip",
+    "wrapped_tooltip",
     "copy_text",
     "open_in_explorer",
     "int_stepper",
