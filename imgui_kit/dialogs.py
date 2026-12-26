@@ -19,6 +19,9 @@ import os
 import re
 import stat
 import sys
+import threading
+import time
+import uuid
 from typing import Any, Callable, Literal
 
 from imgui_bundle import ImVec2, imgui
@@ -434,24 +437,195 @@ def list_system_drives() -> list[tuple[str, str]]:
     return roots
 
 
-def list_quick_places(lang: str = "zh") -> list[tuple[str, str, str]]:
-    """Return ``(icon_kind, label, path)`` for standard user directories that exist."""
+_WIN_QA_LOCK = threading.Lock()
+_WIN_QA_CACHE: list[tuple[str, str]] | None = None
+_WIN_QA_TS: float = 0.0
+_WIN_QA_GEN: int = 0
+_WIN_QA_LOADING: bool = False
+
+
+def list_windows_quick_access() -> list[tuple[str, str]]:
+    """Query Windows Explorer's Quick Access pinned/frequent folders via COM (zero extra deps).
+
+    Returns ``[(display_name, abs_folder_path), ...]`` on Windows, or ``[]`` on other OSes.
+    """
+    if not _IS_WIN:
+        return []
+    try:
+        from ctypes import wintypes
+
+        class _GUID(ctypes.Structure):
+            _fields_ = [
+                ("Data1", wintypes.DWORD),
+                ("Data2", wintypes.WORD),
+                ("Data3", wintypes.WORD),
+                ("Data4", ctypes.c_ubyte * 8),
+            ]
+
+        def _guid(s: str) -> _GUID:
+            return _GUID.from_buffer_copy(uuid.UUID(s).bytes_le)
+
+        iid_shell_item = _guid("{43826d1e-e718-42ee-bc55-a1e261c37bfe}")
+        iid_enum_items = _guid("{70629033-e363-4a28-a567-0db78006e6d7}")
+        bhid_enum_items = _guid("{94f60519-2850-4924-aa5a-d15e84868039}")
+        sigdn_normal = 0x00000000
+        sigdn_fs_path = 0x80058000
+        sfgao_folder = 0x20000000
+        sfgao_fs = 0x40000000
+
+        ole32 = ctypes.windll.ole32
+        shell32 = ctypes.windll.shell32
+        ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+        shell32.SHCreateItemFromParsingName.argtypes = [
+            wintypes.LPCWSTR,
+            ctypes.c_void_p,
+            ctypes.POINTER(_GUID),
+            ctypes.POINTER(ctypes.c_void_p),
+        ]
+        shell32.SHCreateItemFromParsingName.restype = ctypes.HRESULT
+
+        def _vtbl(obj_ptr: ctypes.c_void_p, idx: int, restype: Any, *argtypes: Any) -> Any:
+            vtbl = ctypes.cast(obj_ptr, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+            return ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(vtbl[idx])
+
+        co_hr = ole32.CoInitializeEx(None, 2)  # COINIT_APARTMENTTHREADED
+        need_uninit = co_hr in (0, 1)
+        root = ctypes.c_void_p()
+        enum = ctypes.c_void_p()
+        results: list[tuple[str, str]] = []
+        seen: set[str] = set()
+        try:
+            hr = shell32.SHCreateItemFromParsingName(
+                "shell:::{679f85cb-0220-4080-b29b-5540cc05aab6}",
+                None,
+                ctypes.byref(iid_shell_item),
+                ctypes.byref(root),
+            )
+            if hr != 0 or not root.value:
+                return []
+
+            bind_fn = _vtbl(
+                root,
+                3,
+                ctypes.HRESULT,
+                ctypes.c_void_p,
+                ctypes.POINTER(_GUID),
+                ctypes.POINTER(_GUID),
+                ctypes.POINTER(ctypes.c_void_p),
+            )
+            if bind_fn(root, None, ctypes.byref(bhid_enum_items), ctypes.byref(iid_enum_items), ctypes.byref(enum)) != 0 or not enum.value:
+                return []
+
+            next_fn = _vtbl(
+                enum,
+                3,
+                ctypes.HRESULT,
+                wintypes.ULONG,
+                ctypes.POINTER(ctypes.c_void_p),
+                ctypes.POINTER(wintypes.ULONG),
+            )
+            while True:
+                item = ctypes.c_void_p()
+                fetched = wintypes.ULONG(0)
+                if next_fn(enum, 1, ctypes.byref(item), ctypes.byref(fetched)) != 0 or fetched.value == 0:
+                    break
+                try:
+                    attrs = wintypes.DWORD(0)
+                    get_attr = _vtbl(item, 6, ctypes.HRESULT, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD))
+                    get_attr(item, sfgao_folder | sfgao_fs, ctypes.byref(attrs))
+                    if (attrs.value & (sfgao_folder | sfgao_fs)) != (sfgao_folder | sfgao_fs):
+                        continue
+                    get_name = _vtbl(item, 5, ctypes.HRESULT, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p))
+                    p_path = ctypes.c_void_p()
+                    if get_name(item, sigdn_fs_path, ctypes.byref(p_path)) == 0 and p_path.value:
+                        fpath = ctypes.wstring_at(p_path.value)
+                        ole32.CoTaskMemFree(p_path)
+                        if not fpath or not os.path.isdir(fpath):
+                            continue
+                        norm = os.path.normcase(os.path.abspath(fpath))
+                        if norm in seen:
+                            continue
+                        seen.add(norm)
+                        dname = os.path.basename(fpath.rstrip("\\/")) or fpath
+                        p_disp = ctypes.c_void_p()
+                        if get_name(item, sigdn_normal, ctypes.byref(p_disp)) == 0 and p_disp.value:
+                            dname = ctypes.wstring_at(p_disp.value) or dname
+                            ole32.CoTaskMemFree(p_disp)
+                        results.append((dname, os.path.abspath(fpath)))
+                finally:
+                    if item.value:
+                        _vtbl(item, 2, wintypes.ULONG)(item)
+            return results
+        finally:
+            if enum.value:
+                _vtbl(enum, 2, wintypes.ULONG)(enum)
+            if root.value:
+                _vtbl(root, 2, wintypes.ULONG)(root)
+            if need_uninit:
+                ole32.CoUninitialize()
+    except Exception:
+        return []
+
+
+def _trigger_windows_quick_access_refresh(ttl_sec: float = 60.0) -> None:
+    """Kick off a background COM query for Windows Explorer Quick Access if cache is stale."""
+    global _WIN_QA_LOADING
+    if not _IS_WIN:
+        return
+    now = time.monotonic()
+    with _WIN_QA_LOCK:
+        if _WIN_QA_LOADING:
+            return
+        if _WIN_QA_CACHE is not None and (now - _WIN_QA_TS) < ttl_sec:
+            return
+        _WIN_QA_LOADING = True
+
+    def _worker() -> None:
+        global _WIN_QA_CACHE, _WIN_QA_TS, _WIN_QA_GEN, _WIN_QA_LOADING
+        try:
+            items = list_windows_quick_access()
+        except Exception:
+            items = []
+        with _WIN_QA_LOCK:
+            _WIN_QA_CACHE = items
+            _WIN_QA_TS = time.monotonic()
+            _WIN_QA_GEN += 1
+            _WIN_QA_LOADING = False
+
+    threading.Thread(target=_worker, name="imgui-kit-win-qa", daemon=True).start()
+
+
+def list_quick_places(lang: str = "zh", *, include_windows_quick_access: bool = True) -> list[tuple[str, str, str]]:
+    """Return ``(icon_kind, label, path)`` for standard user directories (+ Windows Quick Access)."""
     tr = _I18N.get(lang, _I18N["zh"])
     home = os.path.expanduser("~")
-    candidates = [
-        ("home", tr["places_home"], home),
+    out: list[tuple[str, str, str]] = []
+    seen: set[str] = set()
+
+    def _push(kind: str, label: str, path: str) -> None:
+        if path and os.path.isdir(path):
+            abs_p = os.path.abspath(path)
+            key = os.path.normcase(abs_p)
+            if key not in seen:
+                seen.add(key)
+                out.append((kind, label, abs_p))
+
+    _push("home", tr["places_home"], home)
+
+    if _IS_WIN and include_windows_quick_access:
+        with _WIN_QA_LOCK:
+            qa = list(_WIN_QA_CACHE) if _WIN_QA_CACHE else []
+        if qa:
+            for label, path in qa:
+                _push("folder", label, path)
+            return out
+
+    for kind, label, path in (
         ("desktop", tr["places_desktop"], os.path.join(home, "Desktop")),
         ("downloads", tr["places_downloads"], os.path.join(home, "Downloads")),
         ("documents", tr["places_documents"], os.path.join(home, "Documents")),
-    ]
-    out: list[tuple[str, str, str]] = []
-    seen: set[str] = set()
-    for kind, label, path in candidates:
-        if path and os.path.isdir(path):
-            key = os.path.normcase(os.path.abspath(path))
-            if key not in seen:
-                seen.add(key)
-                out.append((kind, label, os.path.abspath(path)))
+    ):
+        _push(kind, label, path)
     return out
 
 
@@ -644,8 +818,10 @@ class ImGuiFileDialog:
         self._confirm_overwrite_path: str = ""
         self._open_overwrite_popup: bool = False
 
-        # Cached sidebar items (refreshed when dialog opens)
+        # Cached sidebar items (refreshed when dialog opens or Windows Quick Access updates)
         self._cached_places: list[tuple[str, str, str]] = []
+        self._cached_places_lang: str = ""
+        self._cached_qa_gen: int = -1
         self._cached_drives: list[tuple[str, str]] = []
         self._last_rendered_frame: int = -1
 
@@ -707,7 +883,10 @@ class ImGuiFileDialog:
         self._selection_anchor = -1
         self._focused_idx = -1
 
+        _trigger_windows_quick_access_refresh()
         self._cached_places = list_quick_places(lang)
+        self._cached_places_lang = lang
+        self._cached_qa_gen = _WIN_QA_GEN
         self._cached_drives = list_system_drives()
 
         start_dir, init_name = resolve_initial_dir_and_name(initial_path)
@@ -1148,6 +1327,10 @@ class ImGuiFileDialog:
         theme = current_theme()
         lang = current_lang()
         tr = _I18N.get(lang, _I18N["zh"])
+        if lang != self._cached_places_lang or _WIN_QA_GEN != self._cached_qa_gen:
+            self._cached_places = list_quick_places(lang)
+            self._cached_places_lang = lang
+            self._cached_qa_gen = _WIN_QA_GEN
         self._ensure_view()
 
         # Global keyboard shortcuts inside the dialog (only when no text input is active)

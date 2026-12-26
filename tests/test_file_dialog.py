@@ -276,6 +276,29 @@ class FileDialogLogicTests(unittest.TestCase):
             finally:
                 imgui.destroy_context(ctx)
 
+    def test_quick_places_merges_windows_quick_access_and_i18n(self) -> None:
+        import imgui_kit.dialogs as dlg_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p1 = os.path.join(tmp, "pinned_proj")
+            os.makedirs(p1)
+            old_cache = dlg_mod._WIN_QA_CACHE
+            old_is_win = dlg_mod._IS_WIN
+            try:
+                dlg_mod._IS_WIN = True
+                dlg_mod._WIN_QA_CACHE = [("Workspace", p1)]
+                places_zh = dlg_mod.list_quick_places("zh")
+                places_en = dlg_mod.list_quick_places("en")
+                places_ja = dlg_mod.list_quick_places("ja")
+
+                self.assertEqual(places_zh[0][1], "用户目录")
+                self.assertEqual(places_en[0][1], "Home")
+                self.assertEqual(places_ja[0][1], "ホーム")
+                self.assertTrue(any(lbl == "Workspace" and os.path.normcase(p) == os.path.normcase(p1) for _, lbl, p in places_zh))
+            finally:
+                dlg_mod._WIN_QA_CACHE = old_cache
+                dlg_mod._IS_WIN = old_is_win
+
 
 if __name__ == "__main__":
     unittest.main()
