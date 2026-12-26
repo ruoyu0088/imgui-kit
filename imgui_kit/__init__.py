@@ -1,6 +1,6 @@
 """imgui-kit: Shared Dear ImGui (imgui-bundle 1.93+) Desktop Shell & Toolkit."""
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
 from .app import DesktopApp
 from .dialogs import FileDialogKind, FileDialogMode, ImGuiFileDialog, NativeFileDialogManager
