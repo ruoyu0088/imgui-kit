@@ -50,6 +50,7 @@ from .win32 import (
     WM_TRAYICON,
     apply_win11_dark_mode_border,
     apply_win32_window_icon,
+    begin_x11_move_resize,
     destroy_icons,
     get_screen_cursor_pos,
     get_virtual_screen_bounds,
@@ -595,7 +596,7 @@ class DesktopApp:
         self.fonts.render_modal(on_applied=lambda: (None if self._hidden else self.save_settings()))
         self.render_modals()
         self.toasts.render(theme=self.theme)
-        if _IS_WIN and self.borderless and not self._web_only_active and not self._native_frameless.active:
+        if self.borderless and not self._web_only_active and not self._native_frameless.active:
             self._handle_borderless_edge_resize(vp)
 
         imgui.end()
@@ -648,6 +649,10 @@ class DesktopApp:
             if imgui.is_item_hovered() and imgui.is_mouse_double_clicked(imgui.MouseButton_.left):
                 self._dragging_titlebar = False
                 toggle_maximize_window(self._hwnd)
+            elif not _IS_WIN:
+                if imgui.is_item_active() and imgui.is_mouse_dragging(imgui.MouseButton_.left, 3.0) and not self._resize_edge:
+                    if begin_x11_move_resize(""):
+                        imgui.get_io().add_mouse_button_event(0, False)
             elif imgui.is_item_hovered() and imgui.is_mouse_clicked(imgui.MouseButton_.left) and not self._resize_edge:
                 if not is_window_maximized(self._hwnd):
                     rect = get_window_rect(self._hwnd)
@@ -903,11 +908,11 @@ class DesktopApp:
         imgui.end_child()
 
     def _handle_borderless_edge_resize(self, vp) -> None:
-        if not self._hwnd or self._hidden or is_window_maximized(self._hwnd):
+        if (_IS_WIN and not self._hwnd) or self._hidden or is_window_maximized(self._hwnd):
             self._resize_edge = ""
             return
 
-        if self._resize_edge:
+        if _IS_WIN and self._resize_edge:
             if not is_left_mouse_down():
                 self._resize_edge = ""
                 return
@@ -951,6 +956,10 @@ class DesktopApp:
         edge = ("t" if top else ("b" if bottom else "")) + ("l" if left else ("r" if right else ""))
         imgui.set_mouse_cursor(_EDGE_CURSORS[edge])
         if imgui.is_mouse_clicked(imgui.MouseButton_.left):
+            if not _IS_WIN:
+                if begin_x11_move_resize(edge):
+                    imgui.get_io().add_mouse_button_event(0, False)
+                return
             rect = get_window_rect(self._hwnd)
             if rect is not None:
                 self._resize_edge = edge
@@ -994,10 +1003,10 @@ class DesktopApp:
         rp.app_window_params.window_geometry.size = (w, h)
         rp.app_window_params.window_geometry.size_auto = False
 
-        # Borderless shell: Win32 NativeFramelessWindow on Windows, hello_imgui borderless move/resize on Linux/macOS
+        # Borderless shell: Win32 NativeFramelessWindow on Windows, EWMH _NET_WM_MOVERESIZE on Linux X11
         rp.app_window_params.borderless = self.borderless
-        rp.app_window_params.borderless_movable = self.borderless and not _IS_WIN
-        rp.app_window_params.borderless_resizable = self.borderless and not _IS_WIN
+        rp.app_window_params.borderless_movable = False
+        rp.app_window_params.borderless_resizable = False
         rp.app_window_params.borderless_closable = False
         rp.app_window_params.hidden = hidden
 

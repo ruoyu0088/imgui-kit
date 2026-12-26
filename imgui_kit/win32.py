@@ -385,6 +385,33 @@ def is_left_mouse_down() -> bool:
 
 _GLFW_MAXIMIZED = 0x00020008
 _glfw_lib_cache = None
+_x11_lib_cache = None
+
+_X11_EDGE_ACTIONS = {
+    "tl": 0,  # _NET_WM_MOVERESIZE_SIZE_TOPLEFT
+    "t": 1,   # _NET_WM_MOVERESIZE_SIZE_TOP
+    "tr": 2,  # _NET_WM_MOVERESIZE_SIZE_TOPRIGHT
+    "r": 3,   # _NET_WM_MOVERESIZE_SIZE_RIGHT
+    "br": 4,  # _NET_WM_MOVERESIZE_SIZE_BOTTOMRIGHT
+    "b": 5,   # _NET_WM_MOVERESIZE_SIZE_BOTTOM
+    "bl": 6,  # _NET_WM_MOVERESIZE_SIZE_BOTTOMLEFT
+    "l": 7,   # _NET_WM_MOVERESIZE_SIZE_LEFT
+    "": 8,    # _NET_WM_MOVERESIZE_MOVE
+}
+
+
+class _XClientMessageEvent(ctypes.Structure):
+    _fields_ = [
+        ("type", ctypes.c_int),
+        ("serial", ctypes.c_ulong),
+        ("send_event", ctypes.c_int),
+        ("display", ctypes.c_void_p),
+        ("window", ctypes.c_ulong),
+        ("message_type", ctypes.c_ulong),
+        ("format", ctypes.c_int),
+        ("data_l", ctypes.c_long * 5),
+        ("_pad", ctypes.c_long * 16),
+    ]
 
 
 def _get_glfw_lib_and_win():
@@ -400,6 +427,98 @@ def _get_glfw_lib_and_win():
         return _glfw_lib_cache, ctypes.c_void_p(addr)
     except Exception:
         return None, None
+
+
+def begin_x11_move_resize(edge: str = "") -> bool:
+    """Ask the Linux X11 Window Manager to start native move (``edge=""``) or 8-way resize.
+
+    Sends the standard EWMH ``_NET_WM_MOVERESIZE`` ClientMessage via ``libX11.so.6``
+    and GLFW's ``glfwGetX11Display`` / ``glfwGetX11Window`` (zero external deps).
+    """
+    global _x11_lib_cache
+    if _IS_WIN or not sys.platform.startswith("linux"):
+        return False
+    action = _X11_EDGE_ACTIONS.get(edge)
+    if action is None:
+        return False
+    lib, win = _get_glfw_lib_and_win()
+    if lib is None or win is None:
+        return False
+    if not (hasattr(lib, "glfwGetX11Display") and hasattr(lib, "glfwGetX11Window")):
+        return False
+    try:
+        import ctypes.util
+
+        if _x11_lib_cache is None:
+            x11_name = ctypes.util.find_library("X11") or "libX11.so.6"
+            _x11_lib_cache = ctypes.CDLL(x11_name)
+        x11 = _x11_lib_cache
+
+        lib.glfwGetX11Display.restype = ctypes.c_void_p
+        lib.glfwGetX11Window.argtypes = [ctypes.c_void_p]
+        lib.glfwGetX11Window.restype = ctypes.c_ulong
+
+        display = lib.glfwGetX11Display()
+        xwin = int(lib.glfwGetX11Window(win))
+        if not display or not xwin:
+            return False
+
+        x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+        x11.XDefaultRootWindow.restype = ctypes.c_ulong
+        x11.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+        x11.XInternAtom.restype = ctypes.c_ulong
+        x11.XQueryPointer.argtypes = [
+            ctypes.c_void_p, ctypes.c_ulong,
+            ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_ulong),
+            ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_uint),
+        ]
+        x11.XQueryPointer.restype = ctypes.c_int
+        x11.XUngrabPointer.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        x11.XSendEvent.argtypes = [
+            ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long, ctypes.c_void_p
+        ]
+        x11.XFlush.argtypes = [ctypes.c_void_p]
+
+        root = x11.XDefaultRootWindow(display)
+        atom = x11.XInternAtom(display, b"_NET_WM_MOVERESIZE", 0)
+        if not root or not atom:
+            return False
+
+        r_ret, c_ret = ctypes.c_ulong(), ctypes.c_ulong()
+        rx, ry, wx, wy = ctypes.c_int(), ctypes.c_int(), ctypes.c_int(), ctypes.c_int()
+        mask = ctypes.c_uint()
+        x11.XQueryPointer(
+            display, root,
+            ctypes.byref(r_ret), ctypes.byref(c_ret),
+            ctypes.byref(rx), ctypes.byref(ry),
+            ctypes.byref(wx), ctypes.byref(wy),
+            ctypes.byref(mask),
+        )
+
+        # Release GLFW's implicit pointer grab so the WM can take over seamlessly
+        x11.XUngrabPointer(display, 0)
+
+        ev = _XClientMessageEvent()
+        ev.type = 33  # ClientMessage
+        ev.send_event = 1
+        ev.display = display
+        ev.window = xwin
+        ev.message_type = atom
+        ev.format = 32
+        ev.data_l[0] = rx.value
+        ev.data_l[1] = ry.value
+        ev.data_l[2] = action
+        ev.data_l[3] = 1  # Button1
+        ev.data_l[4] = 1  # Normal application source
+
+        # SubstructureRedirectMask | SubstructureNotifyMask = 0x00180000
+        x11.XSendEvent(display, root, 0, 0x00180000, ctypes.byref(ev))
+        x11.XFlush(display)
+        return True
+    except Exception:
+        return False
 
 
 def minimize_window(hwnd: int) -> None:
