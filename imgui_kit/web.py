@@ -726,6 +726,17 @@ class WebBridge:
         self.settle_frames: int = 2
         self._dirty_event: asyncio.Event | None = None
 
+        # Mirror-mode pointer arbitration ("last mover wins"):
+        # When the local desktop window is focused, ImGui_ImplGlfw_NewFrame()
+        # polls glfwGetCursorPos() every frame after pre_new_frame() and
+        # overwrites io.MousePos even when the physical desktop mouse is still.
+        self._pointer_owner: str = "desktop"
+        self._last_web_mouse_pos: tuple[float, float] | None = None
+        self._prev_applied_web_pos: tuple[float, float] | None = None
+        self._last_desktop_mouse_pos: tuple[float, float] | None = None
+        self._web_buttons_pressed_this_frame: set[int] = set()
+        self._web_wheel_this_frame: bool = False
+
     @property
     def client_count(self) -> int:
         return len(self._clients)
@@ -904,6 +915,8 @@ class WebBridge:
 
     def drain_inputs(self) -> bool:
         """Apply queued browser events to the active ImGui IO. Returns ``True`` if any event arrived."""
+        self._web_buttons_pressed_this_frame.clear()
+        self._web_wheel_this_frame = False
         if not self._input_queue:
             return False
         io = imgui.get_io()
@@ -913,12 +926,21 @@ class WebBridge:
             had = True
             t = ev.get("t")
             if t == "mm":
-                io.add_mouse_pos_event(float(ev["x"]), float(ev["y"]))
+                wx, wy = float(ev["x"]), float(ev["y"])
+                self._last_web_mouse_pos = (wx, wy)
+                self._pointer_owner = "web"
+                io.add_mouse_pos_event(wx, wy)
             elif t == "mb":
                 btn = int(ev["b"])
                 if 0 <= btn < 5:
-                    io.add_mouse_button_event(btn, bool(ev["d"]))
+                    down = bool(ev["d"])
+                    self._pointer_owner = "web"
+                    if down:
+                        self._web_buttons_pressed_this_frame.add(btn)
+                    io.add_mouse_button_event(btn, down)
             elif t == "mw":
+                self._pointer_owner = "web"
+                self._web_wheel_this_frame = True
                 io.add_mouse_wheel_event(float(ev.get("dx", 0.0)), float(ev.get("dy", 0.0)))
             elif t == "kd" or t == "ku":
                 down = t == "kd"
@@ -944,6 +966,9 @@ class WebBridge:
                 io.add_key_event(imgui.Key.mod_shift, False)
                 io.add_key_event(imgui.Key.mod_alt, False)
                 io.add_key_event(imgui.Key.mod_super, False)
+                if not self._clients:
+                    self._pointer_owner = "desktop"
+                    self._prev_applied_web_pos = None
             elif t == "rs" and not self.mirror_mode:
                 w = max(1, int(ev["w"]))
                 h = max(1, int(ev["h"]))
@@ -953,6 +978,66 @@ class WebBridge:
                 io.display_size = imgui.ImVec2(float(w), float(h))
                 io.display_framebuffer_scale = imgui.ImVec2(dpr, dpr)
         return had
+
+    def apply_post_new_frame_pointer(self) -> None:
+        """Arbitrate pointer ownership between local desktop GLFW and remote Web clients.
+
+        Must be called in ``post_new_frame`` (after ``ImGui::NewFrame()`` and before
+        any GUI widgets render). In mirror mode, when the desktop window is focused,
+        ``ImGui_ImplGlfw_NewFrame()`` polls the stationary desktop cursor every frame
+        and overwrites ``io.mouse_pos``. This method detects whether the physical
+        desktop mouse actually moved/clicked/scrolled; if not and a Web client owns
+        the pointer, it restores the Web cursor position and refreshes ImGui's
+        hovered-window / capture flags.
+        """
+        if not self.mirror_mode:
+            return
+        io = imgui.get_io()
+        mx = float(io.mouse_pos.x)
+        my = float(io.mouse_pos.y)
+        valid_pos = mx > -1e10 and my > -1e10
+
+        web_pos = self._last_web_mouse_pos
+        matches_web = (
+            valid_pos
+            and web_pos is not None
+            and abs(mx - web_pos[0]) <= 0.5
+            and abs(my - web_pos[1]) <= 0.5
+        )
+
+        # Detect genuine physical desktop mouse activity
+        desktop_moved = False
+        if valid_pos and not matches_web:
+            if self._last_desktop_mouse_pos is not None:
+                dx = mx - self._last_desktop_mouse_pos[0]
+                dy = my - self._last_desktop_mouse_pos[1]
+                if abs(dx) > 1.0 or abs(dy) > 1.0:
+                    desktop_moved = True
+            self._last_desktop_mouse_pos = (mx, my)
+
+        desktop_clicked = any(
+            bool(io.mouse_clicked[b]) and b not in self._web_buttons_pressed_this_frame
+            for b in range(5)
+        )
+        desktop_wheeled = (
+            (float(io.mouse_wheel) != 0.0 or float(io.mouse_wheel_h) != 0.0)
+            and not self._web_wheel_this_frame
+        )
+
+        if desktop_moved or desktop_clicked or desktop_wheeled:
+            self._pointer_owner = "desktop"
+            self._prev_applied_web_pos = None
+            return
+
+        if self._pointer_owner == "web" and web_pos is not None:
+            wx, wy = web_pos
+            prev_wx, prev_wy = self._prev_applied_web_pos if self._prev_applied_web_pos is not None else (wx, wy)
+            if not matches_web:
+                io.mouse_pos = imgui.ImVec2(wx, wy)
+                io.mouse_pos_prev = imgui.ImVec2(prev_wx, prev_wy)
+                io.mouse_delta = imgui.ImVec2(wx - prev_wx, wy - prev_wy)
+                imgui.internal.update_hovered_window_and_capture_flags(io.mouse_pos)
+            self._prev_applied_web_pos = (wx, wy)
 
     def _collect_headless_textures(self, dd: Any) -> list[bytes]:
         pkts: list[bytes] = []

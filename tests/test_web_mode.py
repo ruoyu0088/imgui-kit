@@ -142,6 +142,93 @@ class WebModeTests(unittest.TestCase):
 
         asyncio.run(_run())
 
+    def test_mirror_mode_pointer_arbitration_when_desktop_focused(self) -> None:
+        """Web mouse clicks must work even when focused GLFW overwrites io.mouse_pos every frame."""
+        from imgui_bundle import imgui
+
+        ctx = imgui.create_context()
+        try:
+            io = imgui.get_io()
+            io.set_ini_filename("")
+            io.display_size = imgui.ImVec2(600, 300)
+            io.delta_time = 1.0 / 60.0
+            io.backend_flags |= imgui.BackendFlags_.renderer_has_textures
+
+            bridge = WebBridge(title="mirror-test", mirror_mode=True)
+            clicked = False
+            btn_center: tuple[float, float] | None = None
+
+            def step(desktop_pos: tuple[float, float], desktop_click: bool = False) -> tuple[float, float]:
+                nonlocal clicked, btn_center
+                # Simulate HelloImGui frame order:
+                # 1. pre_new_frame -> bridge.drain_inputs()
+                bridge.drain_inputs()
+                # 2. ImGui_ImplGlfw_NewFrame() -> polls desktop cursor every frame while focused
+                io.add_mouse_pos_event(desktop_pos[0], desktop_pos[1])
+                if desktop_click:
+                    io.add_mouse_button_event(0, True)
+                # 3. ImGui::NewFrame()
+                imgui.new_frame()
+                # 4. post_new_frame -> bridge.apply_post_new_frame_pointer()
+                bridge.apply_post_new_frame_pointer()
+                pos = (float(io.mouse_pos.x), float(io.mouse_pos.y))
+                # 5. show_gui()
+                imgui.set_next_window_pos(imgui.ImVec2(0, 0))
+                imgui.set_next_window_size(imgui.ImVec2(600, 300))
+                imgui.begin("MirrorWindow")
+                if imgui.button("TargetBtn", imgui.ImVec2(140, 40)):
+                    clicked = True
+                rmin = imgui.get_item_rect_min()
+                rmax = imgui.get_item_rect_max()
+                btn_center = ((rmin.x + rmax.x) * 0.5, (rmin.y + rmax.y) * 0.5)
+                imgui.end()
+                imgui.render()
+                if desktop_click:
+                    io.add_mouse_button_event(0, False)
+                return pos
+
+            desktop_pos = (520.0, 260.0)
+            # Frame 0-1: desktop owns pointer, baseline desktop cursor recorded
+            p0 = step(desktop_pos)
+            self.assertAlmostEqual(p0[0], 520.0, delta=0.5)
+            self.assertIsNotNone(btn_center)
+            assert btn_center is not None
+
+            # Frame 2: Web moves cursor onto button while desktop cursor stays still at (520, 260)
+            bridge._input_queue.append({"t": "mm", "x": btn_center[0], "y": btn_center[1]})
+            p2 = step(desktop_pos)
+            self.assertEqual(bridge._pointer_owner, "web")
+            self.assertAlmostEqual(p2[0], btn_center[0], delta=0.5)
+            self.assertAlmostEqual(p2[1], btn_center[1], delta=0.5)
+
+            # Frame 3: Web presses left mouse button (no mm this frame!)
+            bridge._input_queue.append({"t": "mb", "b": 0, "d": True})
+            p3 = step(desktop_pos)
+            self.assertEqual(bridge._pointer_owner, "web")
+            self.assertAlmostEqual(p3[0], btn_center[0], delta=0.5)
+
+            # Frame 4: Web releases left mouse button -> button click must fire!
+            bridge._input_queue.append({"t": "mb", "b": 0, "d": False})
+            step(desktop_pos)
+            self.assertTrue(clicked, "Web button click should trigger even when focused GLFW polls stationary desktop cursor")
+
+            # Frame 5: Physical desktop mouse moves -> desktop immediately regains ownership
+            new_desktop = (480.0, 240.0)
+            p5 = step(new_desktop)
+            self.assertEqual(bridge._pointer_owner, "desktop")
+            self.assertAlmostEqual(p5[0], 480.0, delta=0.5)
+            self.assertAlmostEqual(p5[1], 240.0, delta=0.5)
+
+            # Frame 6-7: Web retakes ownership, then desktop clicks without moving -> desktop regains ownership
+            bridge._input_queue.append({"t": "mm", "x": btn_center[0], "y": btn_center[1]})
+            step(new_desktop)
+            self.assertEqual(bridge._pointer_owner, "web")
+            p7 = step(new_desktop, desktop_click=True)
+            self.assertEqual(bridge._pointer_owner, "desktop")
+            self.assertAlmostEqual(p7[0], 480.0, delta=0.5)
+        finally:
+            imgui.destroy_context(ctx)
+
 
 if __name__ == "__main__":
     unittest.main()

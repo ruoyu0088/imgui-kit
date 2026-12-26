@@ -544,6 +544,10 @@ class DesktopApp:
         if self.runner_params is not None:
             self.runner_params.fps_idling.enable_idling = not busy
 
+    def _internal_post_new_frame(self) -> None:
+        if self._web_bridge is not None and not self._web_only_active:
+            self._web_bridge.apply_post_new_frame_pointer()
+
     def _internal_after_swap(self) -> None:
         if self._web_bridge is not None and not self._web_only_active:
             self._web_bridge.schedule_broadcast(imgui.get_draw_data())
@@ -1038,6 +1042,7 @@ class DesktopApp:
         rp.callbacks.setup_imgui_style = self._apply_current_theme
         rp.callbacks.post_init = self._internal_post_init
         rp.callbacks.pre_new_frame = self._internal_pre_new_frame
+        rp.callbacks.post_new_frame = self._internal_post_new_frame
         rp.callbacks.show_gui = _show_gui
         rp.callbacks.after_swap = self._internal_after_swap
         rp.callbacks.before_exit = self._internal_before_exit
