@@ -18,9 +18,10 @@ import subprocess
 import sys
 from typing import Callable
 
-from imgui_bundle import imgui, portable_file_dialogs as pfd
+from imgui_bundle import imgui
 
 from .widgets import int_stepper
+from .widgets.base import current_dialogs
 
 try:
     import winreg
@@ -359,21 +360,29 @@ class FontManager:
         self.modal_open = True
 
     def is_dialog_active(self) -> bool:
-        """Return ``True`` while the native font file browser dialog is open."""
-        return self._file_dialog is not None
+        """Return ``True`` while a font file browser dialog is open (kept for compatibility)."""
+        return False
 
     def poll_dialog(self) -> None:
-        """Poll the non-blocking font file dialog and apply any chosen path to draft state."""
-        if self._file_dialog is not None and self._file_dialog.ready(0):
-            res = self._file_dialog.result()
-            self._file_dialog = None
-            if res:
-                chosen = res[0]
-                if os.path.isfile(chosen):
-                    if self._file_dialog_target == "ui":
-                        self._draft_ui_path = chosen
-                    elif self._file_dialog_target == "mono":
-                        self._draft_mono_path = chosen
+        """No-op kept for backward compatibility (font browsing now uses ``current_dialogs()``)."""
+        return None
+
+    def _open_font_file_dialog(self, target: str, title: str) -> None:
+        dlg = current_dialogs()
+        if dlg is None:
+            return
+        start_dir = r"C:\Windows\Fonts" if sys.platform == "win32" else "/usr/share/fonts"
+        if not os.path.isdir(start_dir):
+            start_dir = ""
+
+        def _on_picked(chosen: str) -> None:
+            if chosen and os.path.isfile(chosen):
+                if target == "ui":
+                    self._draft_ui_path = chosen
+                elif target == "mono":
+                    self._draft_mono_path = chosen
+
+        dlg.open_file(title, start_dir, ["Font Files (*.ttf *.ttc *.otf)", "*.ttf *.ttc *.otf"], _on_picked)
 
     def render_modal(self, on_applied: Callable[[], None] | None = None) -> None:
         """Render the built-in Font Settings modal dialog when open."""
@@ -418,8 +427,7 @@ class FontManager:
         _, self._search_ui = imgui.input_text_with_hint("##search_ui", "搜索字体...", self._search_ui)
         imgui.same_line()
         if imgui.button("浏览...##ui_br", imgui.ImVec2(64, 0)):
-            self._file_dialog_target = "ui"
-            self._file_dialog = pfd.open_file("选择界面字体", r"C:\Windows\Fonts", ["Font Files", "*.ttf *.ttc *.otf"])
+            self._open_font_file_dialog("ui", "选择界面字体")
         imgui.begin_child("##ui_list", imgui.ImVec2(0, 0), imgui.ChildFlags_.none)
         q_ui = self._search_ui.strip().lower()
         for fe in self._catalog:
@@ -450,8 +458,7 @@ class FontManager:
         _, self._mono_only = imgui.checkbox("仅等宽", self._mono_only)
         imgui.same_line()
         if imgui.button("浏览...##mono_br", imgui.ImVec2(64, 0)):
-            self._file_dialog_target = "mono"
-            self._file_dialog = pfd.open_file("选择等宽字体", r"C:\Windows\Fonts", ["Font Files", "*.ttf *.ttc *.otf"])
+            self._open_font_file_dialog("mono", "选择等宽字体")
         imgui.begin_child("##mono_list", imgui.ImVec2(0, 0), imgui.ChildFlags_.none)
         q_m = self._search_mono.strip().lower()
         for fe in self._catalog:
@@ -494,5 +501,9 @@ class FontManager:
         imgui.same_line()
         if imgui.button("关闭", imgui.ImVec2(80, 0)):
             imgui.close_current_popup()
+
+        dlg = current_dialogs()
+        if dlg is not None and dlg.is_active():
+            dlg.render()
 
         imgui.end_popup()

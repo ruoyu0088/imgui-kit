@@ -955,6 +955,25 @@ class ImGuiKitDemoApp(DesktopApp):
         with Card("##card_inputs", self._t("路径选择 (PathPicker) 与步进器 (int_stepper)", "PathPicker & int_stepper", "PathPicker と int_stepper")):
             self.file_picker.render()
             self.folder_picker.render()
+            if imgui.button(self._t("选择文件或文件夹 (open_path)...", "Select File or Folder (open_path)...", "ファイルまたはフォルダーを選択...")):
+                self.dialogs.open_path(
+                    self._t("选择文件或文件夹", "Select File or Folder", "ファイルまたはフォルダーを選択"),
+                    callback=lambda p: (
+                        self.console.append(f"open_path -> {p}", "ok"),
+                        self.toast(f"open_path: {p}", "info"),
+                    ),
+                )
+            imgui.same_line()
+            if imgui.button(self._t("保存文件 (save_file)...", "Save File (save_file)...", "ファイルを保存...")):
+                self.dialogs.save_file(
+                    self._t("保存配置", "Save Config", "設定を保存"),
+                    initial_path="config.toml",
+                    filters=["TOML (*.toml)", "*.toml", "All Files", "*.*"],
+                    callback=lambda p: (
+                        self.console.append(f"save_file -> {p}", "ok"),
+                        self.toast(f"save_file: {p}", "ok"),
+                    ),
+                )
             imgui.align_text_to_frame_padding()
             imgui.text_unformatted(self._t("数值步进 (支持键盘↑↓ / Shift / 滚轮):", "Numeric Stepper (Up/Down / Shift / Wheel):", "数値ステッパー (↑↓ / Shift / ホイール):"))
             imgui.same_line()

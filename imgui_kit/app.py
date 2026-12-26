@@ -26,7 +26,7 @@ _IS_WIN = sys.platform == "win32"
 
 from imgui_bundle import hello_imgui, imgui, immapp
 
-from .dialogs import NativeFileDialogManager
+from .dialogs import FileDialogMode, NativeFileDialogManager
 from .fonts import FontManager
 from .gl_texture import GLTexture
 from .settings import AppSettings
@@ -110,6 +110,7 @@ class DesktopApp:
         web_host: str | None = None,
         web_only: bool = False,
         web_token: str | None = None,
+        file_dialog_mode: FileDialogMode = "imgui",
     ):
         self.app_id = app_id
         self.title = title
@@ -134,6 +135,7 @@ class DesktopApp:
         self.web_host: str | None = web_host
         self.web_only: bool = bool(web_only)
         self.web_token: str | None = web_token or None
+        self.file_dialog_mode: FileDialogMode = "native" if file_dialog_mode == "native" else "imgui"
 
         # Persistent settings
         merged_defaults = {"theme": default_theme}
@@ -152,7 +154,9 @@ class DesktopApp:
             mono_path=str(self.settings.get("mono_font_path", "")),
             mono_size=float(self.settings.get("mono_font_size", 15.0)),
         )
-        self.dialogs = NativeFileDialogManager()
+        self.dialogs = NativeFileDialogManager(
+            mode="imgui" if (self.web_port is not None or self.web_only) else self.file_dialog_mode
+        )
         self.toasts = ToastManager()
 
         # Runtime state
@@ -598,6 +602,7 @@ class DesktopApp:
         self.render_body()
 
         self.fonts.render_modal(on_applied=lambda: (None if self._hidden else self.save_settings()))
+        self.dialogs.render()
         self.render_modals()
         self.toasts.render(theme=self.theme)
         if self.borderless and not self._web_only_active and not self._native_frameless.active:
@@ -1135,6 +1140,9 @@ class DesktopApp:
         eff_token = self.web_token if web_token is None else (web_token or None)
         if eff_only and eff_port is None:
             raise ValueError("web_only=True requires web_port to be set.")
+
+        # Web mirror and headless Web-only modes always use the pure ImGui file dialog
+        self.dialogs.mode = "imgui" if (eff_port is not None or eff_only) else self.file_dialog_mode
 
         if not eff_only and not hidden and self.single_instance:
             if not self._ensure_single_instance_acquired():

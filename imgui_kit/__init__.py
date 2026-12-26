@@ -3,7 +3,7 @@
 __version__ = "1.1.3"
 
 from .app import DesktopApp
-from .dialogs import NativeFileDialogManager
+from .dialogs import FileDialogKind, FileDialogMode, ImGuiFileDialog, NativeFileDialogManager
 from .fonts import FontEntry, FontManager, discover_system_fonts, discover_windows_fonts
 from .gl_texture import GLTexture
 from .settings import AppSettings, default_settings_path
@@ -155,6 +155,9 @@ from .win32 import (
 __all__ = [
     "__version__",
     "DesktopApp",
+    "FileDialogKind",
+    "FileDialogMode",
+    "ImGuiFileDialog",
     "NativeFileDialogManager",
     "FontEntry",
     "FontManager",
