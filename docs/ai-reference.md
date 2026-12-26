@@ -37,8 +37,10 @@ from imgui_kit import (
     # Shell & infra
     DesktopApp, AppSettings, default_settings_path,
     SingleInstanceGuard, SystemTrayIcon, activate_existing_instance,
+    set_toolwindow_style, get_active_monitor_work_rect, force_focus_window, set_window_ime_enabled,
     FontManager, FontEntry, discover_system_fonts,
     ImGuiFileDialog, NativeFileDialogManager, FileDialogMode, FileDialogKind, GLTexture,
+    MIN_SCORE, match_score, fuzzy_pinyin_score,
     run_screenshot_test, save_rgba_png,
     # Signals
     Signal, drain_ui_signals, clear_ui_signal_queue,
@@ -57,13 +59,16 @@ from imgui_kit import (
     ModalDialog, MessageDialog, ProgressModal, ShortcutDialog,
     StatusBadge, StatusBar, ImagePreview, InteractiveImageCanvas, ImageCompareView,
     AudioWaveformWidget, SteppedSlider, SvgViewer, repair_svg_xml, CodeEditor,
+    TomlEditorPanel, TomlFileEntry,
+    ICON_KEYS, COLOR_KEYS, resolve_semantic_color,
+    draw_vector_icon, draw_gear_icon, draw_pin_icon, icon_picker_combo, color_picker_combo,
     ToastManager, FormGrid, DataForm, FieldSpec, SearchInput, ColorPickerButton,
     CommandItem, CommandPalette, TreeNode, TreeView, Sparkline, MetricCard,
     # Low-level helpers
     render_content, resolve_text, resolve_bool,
     current_theme, current_lang, current_fonts, current_dialogs,
     int_stepper, inline_label_row, rows_to_csv, save_rows_csv, load_image_rgb, grab_clipboard_rgb,
-    tooltip, trim_label, center_next_modal, copy_text, open_in_explorer,
+    tooltip, wrapped_tooltip, trim_label, wrap_lines_to_width, center_next_modal, copy_text, open_in_explorer,
 )
 ```
 
@@ -119,7 +124,9 @@ class DesktopApp:
 - `self.set_theme_config(config: ThemeConfig | dict | None)` — safe deferred `ThemeConfig` update
 - `self.open_theme_popup()` — open topbar theme picker
 - `self.toast(message: str, tone: "info"|"ok"|"warn"|"err" = "info", *, duration: float = 3.0, title: str = "") -> int`
-- `self.save_settings()` / `self.request_exit()`
+- `self.save_settings()` / `self.request_exit()` / `self.request_restart()` / `self.restart_requested`
+- `self.set_min_size(width: int, height: int)` — dynamically resize minimum window bounds (synced to `NativeFramelessWindow` for morphing between full app, centered launcher, and docked sidebar)
+- `self.clear_input_state()` — clears `io.clear_input_keys()` + `io.clear_events_queue()` (auto-called in `hide_to_tray()` and `restore_from_tray()` to prevent stuck keys)
 - `self.hide_to_tray() -> bool` / `self.restore_from_tray()` / `self.is_in_tray` / `self.set_minimize_to_tray(enabled)` / `self.set_close_to_tray(enabled)`
 - `self.is_web_only` / `self.web_url`
 - `self.run(*, hidden=False, smoke_frames=0, force_theme=None, on_frame=None, web_port=None, web_host=None, web_only=None, web_token=None)`
@@ -430,13 +437,47 @@ df = DataForm(id, data: dict | dataclass, *,
 #                df.get_editor_kind(k), df.field_names, df.to_dict(), df.readonly, df.set_readonly(bool), df.render()
 ```
 
-### 6.13 `CommandPalette` (`Ctrl+K`)
+### 6.13 `CommandPalette` (`Ctrl+K`) & Fuzzy Pinyin Matcher
 ```python
 CommandItem(id: str, title: TextOrFn, action: Callable[[], None],
             category: TextOrFn = "", shortcut: str = "", keywords: str = "")
 pal = CommandPalette(id="##command_palette", commands=(), *,
-                     ctrl_k_shortcut=True, width=540.0, max_height=340.0, on_execute=None)
+                     ctrl_k_shortcut=True, pinyin_search=True,
+                     width=540.0, max_height=340.0, on_execute=None)
+# Single-Enter execution (even while InputText is focused) + Chinese full/initials/fuzzy pinyin search
 # Signal: pal.executed(CommandItem) | Methods: pal.add_command(c), pal.set_commands(list), pal.open(), pal.render()
+
+# Standalone matcher (0..100, >= MIN_SCORE=30 is a match; pypinyin optional, degrades gracefully):
+score = fuzzy_pinyin_score(query: str, text: str) -> int
+score = match_score(query: str, text: str) -> int
+```
+
+### 6.13b `TomlEditorPanel` (Multi-File TOML Editor)
+```python
+panel = TomlEditorPanel(
+    configs_dir: Path | str, *,
+    on_saved: Callable[[Path], None] | Callable[[Path, str], tuple[bool, str]] | None = None,
+    toast: Callable[[str, str], None] | None = None,
+    file_groups: Mapping[str, tuple[str, str, str]] | Callable[[Path, Path], TomlFileEntry] | None = None,
+    section_order=None, file_order=None, exclude_names=None, recursive=True,
+)
+# Left compact grouped file list + right CodeEditor + live tomllib validation + Ctrl+S save
+# Methods/Props: panel.refresh_file_list(), panel.select_file(path), panel.check_syntax(text) -> bool,
+#                panel.save_current(text=None) -> bool, panel.files, panel.current_path, panel.syntax_error,
+#                panel.render(theme=None, lang=None)
+```
+
+### 6.13c Vector Icon Library & Live-Preview Pickers
+```python
+# 20 zero-font-dep ImDrawList icons (ICON_KEYS: folder, config, dev, code, tools, device, win_settings,
+# commander, calc, app, note, star, link, mail, key, cloud, server, chat, gear, pin)
+# 12 dark/light adaptive semantic colors (COLOR_KEYS: accent, cyan, teal, green, lime, amber, orange, red, rose, purple, indigo, slate)
+col = resolve_semantic_color(theme, color_key)
+draw_vector_icon(dl, x, y, size, icon_key, color_key, theme)
+draw_gear_icon(dl, cx, cy, size, col_u32)
+draw_pin_icon(dl, cx, cy, size, col_u32, pinned=True)
+changed, icon_key = icon_picker_combo("##icon", cur_icon, theme, color_key="accent", width=-1.0)
+changed, color_key = color_picker_combo("##color", cur_color, theme, width=-1.0)
 ```
 
 ### 6.14 `TreeView` & `TreeNode`
@@ -457,9 +498,16 @@ mc = MetricCard(id, title: TextOrFn, *, tone="accent", unit="", sparkline_height
 mc.render(value: TextOrFn, *, delta="", delta_tone=None, history: Sequence[float] | None = None, width=0.0)
 ```
 
-### 6.16 Low-Level Helpers & Headless Testing
+### 6.16 Low-Level Helpers, Win32 Overlay Utilities & Headless Testing
 - `changed, val = int_stepper(id, value, min_val, max_val, step=1, fast_step=10, width=110.0)`
-- `tooltip(text)`, `trim_label(text, max_w)`, `center_next_modal(size)`, `copy_text(text)`, `open_in_explorer(path)`
+- `tooltip(text)`, `wrapped_tooltip(text, *, max_width=480.0, max_chars=2000, theme=None)` (auto-wrapped long tooltip with muted truncation footer)
+- `trim_label(text, max_w)`, `wrap_lines_to_width(lines, max_w, max_lines, *, wrap=True) -> list[str]` (pixel-exact soft-wrap using `calc_text_size(text, False)` so `##` is never truncated)
+- `center_next_modal(size)`, `copy_text(text)`, `open_in_explorer(path)`
+- **Win32 overlay / sidebar / IME helpers** (safe no-ops off Windows):
+  - `set_toolwindow_style(hwnd, *, toolwindow=True, topmost=False)` — toggle `WS_EX_TOOLWINDOW` (clears `WS_EX_APPWINDOW`) & `WS_EX_TOPMOST`
+  - `get_active_monitor_work_rect() -> tuple[int, int, int, int]` — `(left, top, width, height)` of the cursor's monitor work area
+  - `force_focus_window(hwnd)` — reliable foreground focus via `AttachThreadInput` + `SetForegroundWindow` + `SwitchToThisWindow`
+  - `set_window_ime_enabled(hwnd, enabled)` — safe Win11 TSF IME toggle via `ImmAssociateContextEx`
 - `run_screenshot_test(app_factory, output_path, *, theme=None, frames=4, on_frame=None) -> str`
 
 ---
