@@ -1,4 +1,4 @@
-# imgui-kit v1.1.3 — Complete AI / LLM Coding Reference
+# imgui-kit v1.2.0 — Complete AI / LLM Coding Reference
 
 > Single-file, self-contained API reference for coding agents. Read this file to build complete Windows & Linux desktop or headless WebGL2 apps with `imgui-kit` (`imgui-bundle >= 1.93`, Python `>= 3.10`, zero Pillow/PyOpenGL deps) without reading library source code.
 
@@ -37,7 +37,8 @@ from imgui_kit import (
     # Shell & infra
     DesktopApp, AppSettings, default_settings_path,
     SingleInstanceGuard, SystemTrayIcon, activate_existing_instance,
-    FontManager, FontEntry, discover_system_fonts, NativeFileDialogManager, GLTexture,
+    FontManager, FontEntry, discover_system_fonts,
+    ImGuiFileDialog, NativeFileDialogManager, FileDialogMode, FileDialogKind, GLTexture,
     run_screenshot_test, save_rgba_png,
     # Signals
     Signal, drain_ui_signals, clear_ui_signal_queue,
@@ -101,6 +102,7 @@ class DesktopApp:
         web_host: str | None = None,                  # Bind host (default: 0.0.0.0 with web_token, else 127.0.0.1)
         web_only: bool = False,                       # True = headless Web-only (no OS window); False = Local+Web mirror
         web_token: str | None = None,                 # Optional access token; without it, non-loopback PCs get 403
+        file_dialog_mode: FileDialogMode = "imgui",   # "imgui" (default, works on desktop+Web) or "native" (pfd; forced "imgui" when web_port/web_only is set)
         # Browser URL supports ?compress=zstd (default, 20B/4B shuffle+zstd via bundled fzstd.js), ?compress=lz4, or ?compress=none
     )
 ```
@@ -108,7 +110,7 @@ class DesktopApp:
 **Built-in attributes on `self`**:
 - `self.theme: ThemePalette` — active theme palette
 - `self.fonts: FontManager` — `.use_mono(size=None)`, `.use_ui(size=None)`, `.push_mono()`, `.pop_mono()`, `.open_modal()`, `.request_update(ui_path, ui_size, mono_path, mono_size)`
-- `self.dialogs: NativeFileDialogManager` — `.open_file(title, initial_path="", filters=None, callback=None)`, `.save_file(...)`, `.select_folder(title, initial_path="", callback=None)`, `.is_active() -> bool`
+- `self.dialogs: NativeFileDialogManager` — built-in pure Dear ImGui file/folder dialog (`ImGuiFileDialog`, default `mode="imgui"`, auto-rendered by `DesktopApp`, trilingual `zh/en/ja`, breadcrumbs, search, drives, Windows Explorer Quick Access, custom bookmarks): `.open_file(title, initial_path="", filters=None, callback=None, multiselect=False)`, `.save_file(...)`, `.select_folder(title, initial_path="", callback=None)`, `.open_path(title, initial_path="", filters=None, callback=None, multiselect=False)` (combined file-or-folder picker), `.add_bookmark(label, path)`, `.set_bookmarks([(label, path), ...])`, `.is_active() -> bool`
 - `self.settings: AppSettings` — `.get(key, default)`, `.set(key, val)`, `.save()`
 - `self.toasts: ToastManager` — use `self.toast(msg, tone="info", duration=3.0, title="")`
 

@@ -356,21 +356,22 @@ Override `get_ui_language(self) -> str` on `DesktopApp` to return `"en"`, `"zh"`
 
 ---
 
-### 5. Monospace Fonts, Settings & Native Dialogs
+### 5. Monospace Fonts, Settings & Built-in File Dialogs
 
-`DesktopApp` automatically wires `self.fonts`, `self.settings`, and `self.dialogs`:
+`DesktopApp` automatically wires `self.fonts`, `self.settings`, and `self.dialogs` (defaulting to the built-in pure Dear ImGui `ImGuiFileDialog` so desktop, Web mirror, and headless Web-only modes share the exact same trilingual picker with breadcrumbs, search, Windows Explorer Quick Access, custom bookmarks, and optional `file_dialog_mode="native"` fallback):
 
 ```python
 # Render code/logs with the user-configured monospace font
 with self.fonts.use_mono():
     imgui.text_unformatted("print('hello world')")
 
-# Open a non-blocking native file dialog
+# Open a non-blocking file picker (or use open_path() to pick either a file or a folder)
 self.dialogs.open_file(
     "Select Config",
     filters=["TOML / JSON", "*.toml *.json", "All Files", "*.*"],
     callback=self.on_file_selected,
 )
+self.dialogs.open_path("Select File or Folder", callback=self.on_path_selected)
 
 # Persist custom settings alongside theme/font/window geometry
 self.settings.set("last_project", "/path/to/project")
@@ -429,7 +430,7 @@ run_screenshot_test(
 | `imgui_kit.widgets` | Full reusable widget suite (`TabControl`, `Toolbar`, `IconButton`, `DataTable`, `SplitPane`, `LogConsole`, `PathPicker`, `Card`, `CollapsibleCard`, `ModalDialog`, `MessageDialog`, `ProgressModal`, `ShortcutDialog`, `StatusBadge`, `StatusBar`, `ImagePreview`, `CodeEditor`, `ToastManager`, `FormGrid`, `SearchInput`, `ColorPickerButton`, `CommandPalette`, `TreeView`, `MetricCard`, `Sparkline`) and helpers. |
 | `imgui_kit.theme` | `ThemePalette`, `ThemeConfig`, 12 trilingual built-in themes, registry, color utilities, button/tab helpers. |
 | `imgui_kit.fonts` | `FontManager`, `FontEntry`, `discover_windows_fonts`, live reload & Font Settings modal. |
-| `imgui_kit.dialogs` | `NativeFileDialogManager` non-blocking file/folder pickers. |
+| `imgui_kit.dialogs` | Built-in pure Dear ImGui `ImGuiFileDialog` (default, desktop + Web, `open_path`, Windows Quick Access, i18n) and `NativeFileDialogManager` with optional native pfd fallback. |
 | `imgui_kit.settings` | `AppSettings` and `default_settings_path` atomic JSON settings store. |
 | `imgui_kit.gl_texture` | `GLTexture` zero-dependency OpenGL 2D RGBA texture wrapper (with virtual/mirror WebGL2 bridge). |
 | `imgui_kit.web` | Pure-Python `WebBridge` HTTP + WebSocket WebGL2 remote UI server (`local+web` mirror and headless `web-only` modes). |

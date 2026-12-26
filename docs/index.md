@@ -109,7 +109,7 @@ if __name__ == "__main__":
 | `imgui_kit.widgets` | `TabControl`, `Toolbar`, `IconButton`, `DataTable`, `SplitPane`, `LogConsole`, `PathPicker`, `Card`, `CollapsibleCard`, `ModalDialog`, `ProgressModal`, `ShortcutDialog`, `StatusBadge`, `StatusBar`, `ImagePreview`, `CodeEditor`, `ToastManager`, `FormGrid`, `SearchInput`, `ColorPickerButton`, `CommandPalette`, `TreeView`, `MetricCard`, `Sparkline`, and helpers. |
 | `imgui_kit.theme` | `ThemePalette`, `ThemeConfig`, 12 trilingual themes, registry, color utilities, button/tab helpers. |
 | `imgui_kit.fonts` | `FontManager`, Windows font discovery, live reload & Font Settings modal. |
-| `imgui_kit.dialogs` | `NativeFileDialogManager` non-blocking file/folder pickers. |
+| `imgui_kit.dialogs` | Built-in pure Dear ImGui `ImGuiFileDialog` (default, desktop + Web, `open_path`, Windows Quick Access, i18n) and `NativeFileDialogManager` with optional native pfd fallback. |
 | `imgui_kit.settings` | `AppSettings` and `default_settings_path` atomic JSON settings store. |
 | `imgui_kit.gl_texture` | `GLTexture` zero-dependency OpenGL 2D RGBA texture wrapper. |
 | `imgui_kit.win32` | `NativeFramelessWindow` (Aero Snap), Win11 rounded corners/borders, PNG/ICO window icons. |
