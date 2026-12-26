@@ -131,6 +131,11 @@ class CommandPalette:
             imgui.set_keyboard_focus_here()
             self._focus_input = False
 
+        enter_pressed = (
+            imgui.is_key_pressed(imgui.Key.enter, False)
+            or imgui.is_key_pressed(imgui.Key.keypad_enter, False)
+        )
+
         imgui.set_next_item_width(-1.0)
         _, new_q = imgui.input_text_with_hint(f"{self.id}_q", tr["hint"], self._query)
         if new_q != self._query:
@@ -146,10 +151,7 @@ class CommandPalette:
             self._selected_idx = max(0, min(len(matches) - 1, self._selected_idx))
 
         trigger_cmd: CommandItem | None = None
-        if matches and (
-            imgui.is_key_pressed(imgui.Key.enter, False)
-            or imgui.is_key_pressed(imgui.Key.keypad_enter, False)
-        ):
+        if matches and enter_pressed:
             trigger_cmd = matches[self._selected_idx]
 
         imgui.separator()
