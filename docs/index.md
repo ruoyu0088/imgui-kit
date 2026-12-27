@@ -111,6 +111,7 @@ if __name__ == "__main__":
 | `imgui_kit.fonts` | `FontManager`, Windows font discovery, live reload & Font Settings modal. |
 | `imgui_kit.dialogs` | Built-in pure Dear ImGui `ImGuiFileDialog` (default, desktop + Web, `open_path`, Windows Quick Access, i18n) and `NativeFileDialogManager` with optional native pfd fallback. |
 | `imgui_kit.settings` | `AppSettings` and `default_settings_path` atomic JSON settings store. |
+| `imgui_kit.config_store` | Two-layer Copy-on-Write `LayeredConfigStore` (repo defaults + local override) with `deep_merge_dicts`, `merge_table_list`, and `TomlEditorPanel` dual-layer UI. |
 | `imgui_kit.gl_texture` | `GLTexture` zero-dependency OpenGL 2D RGBA texture wrapper. |
 | `imgui_kit.win32` | `NativeFramelessWindow` (Aero Snap), Win11 rounded corners/borders, PNG/ICO window icons. |
 | `imgui_kit.testing` | `run_screenshot_test` and `save_rgba_png` hidden-window PNG capture. |

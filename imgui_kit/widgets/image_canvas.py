@@ -543,3 +543,88 @@ class ImageCompareView:
             )
         finally:
             imgui.pop_id()
+
+
+def draw_pixel_magnifier(
+    dl: imgui.ImDrawList,
+    tex_id: int,
+    image_rgb: Any,
+    px: int,
+    py: int,
+    mouse_pos: ImVec2,
+    *,
+    zoom: int = 4,
+    box_size: float = 128.0,
+    selection_rect: tuple[int, int, int, int] | None = None,
+    hint: str = "",
+    theme: ThemePalette | None = None,
+) -> str:
+    """Draw a zoomed pixel magnifier + live ``#RRGGBB`` color picker overlay near ``mouse_pos``.
+
+    Supports ``image_rgb`` as either a ``PIL.Image.Image`` or a ``(H, W, 3|4)`` uint8 array.
+    Returns the sampled ``#RRGGBB`` hex color string (empty string if ``tex_id <= 0``).
+    """
+    if tex_id <= 0 or image_rgb is None:
+        return ""
+    th = current_theme(theme)
+
+    if hasattr(image_rgb, "size") and hasattr(image_rgb, "getpixel"):
+        w, h = int(image_rgb.size[0]), int(image_rgb.size[1])
+        cx_i = max(0, min(w - 1, int(px)))
+        cy_i = max(0, min(h - 1, int(py)))
+        pix = image_rgb.getpixel((cx_i, cy_i))
+        r_c, g_c, b_c = int(pix[0]), int(pix[1]), int(pix[2])
+    else:
+        h, w = int(image_rgb.shape[0]), int(image_rgb.shape[1])
+        cx_i = max(0, min(w - 1, int(px)))
+        cy_i = max(0, min(h - 1, int(py)))
+        pix = image_rgb[cy_i, cx_i]
+        r_c, g_c, b_c = int(pix[0]), int(pix[1]), int(pix[2])
+
+    z = max(2, min(8, int(zoom)))
+    bsz = max(64.0, float(box_size))
+    half_src = (bsz / z) * 0.5
+
+    u0 = max(0.0, (px - half_src) / max(1, w))
+    v0 = max(0.0, (py - half_src) / max(1, h))
+    u1 = min(1.0, (px + half_src) / max(1, w))
+    v1 = min(1.0, (py + half_src) / max(1, h))
+
+    vp = imgui.get_main_viewport()
+    mx = mouse_pos.x + 22.0
+    my = mouse_pos.y + 22.0
+    info_h = 44.0
+    if mx + bsz + 10.0 > vp.work_pos.x + vp.work_size.x:
+        mx = mouse_pos.x - bsz - 22.0
+    if my + bsz + info_h + 10.0 > vp.work_pos.y + vp.work_size.y:
+        my = mouse_pos.y - bsz - info_h - 22.0
+
+    p0 = ImVec2(mx, my)
+    p1 = ImVec2(mx + bsz, my + bsz)
+    p_bot = ImVec2(mx + bsz, my + bsz + info_h)
+
+    dl.add_rect_filled(p0, p_bot, u32(th.popup_bg), 6.0)
+    dl.add_image(imgui.ImTextureRef(tex_id), p0, p1, ImVec2(u0, v0), ImVec2(u1, v1))
+
+    cx = mx + bsz * 0.5
+    cy = my + bsz * 0.5
+    dl.add_line(ImVec2(mx, cy), ImVec2(mx + bsz, cy), u32(with_alpha(th.accent, 0.8)), 1.0)
+    dl.add_line(ImVec2(cx, my), ImVec2(cx, my + bsz), u32(with_alpha(th.accent, 0.8)), 1.0)
+    dl.add_rect(p0, p_bot, u32(th.accent), 6.0, 1.5)
+
+    hex_col = f"#{r_c:02X}{g_c:02X}{b_c:02X}"
+    if selection_rect is not None:
+        rw = abs(selection_rect[2] - selection_rect[0])
+        rh = abs(selection_rect[3] - selection_rect[1])
+        ln1 = f"{rw}×{rh} px  ({cx_i},{cy_i})"
+    else:
+        ln1 = f"({cx_i}, {cy_i})"
+    ln2 = f"{hex_col}  {hint}" if hint else hex_col
+
+    dl.add_text(ImVec2(mx + 6.0, my + bsz + 4.0), u32(th.text), ln1)
+    sw_p0 = ImVec2(mx + 6.0, my + bsz + 24.0)
+    sw_p1 = ImVec2(mx + 18.0, my + bsz + 36.0)
+    dl.add_rect_filled(sw_p0, sw_p1, u32(imgui.ImVec4(r_c / 255.0, g_c / 255.0, b_c / 255.0, 1.0)), 2.5)
+    dl.add_rect(sw_p0, sw_p1, u32(with_alpha(th.text, 0.4)), 2.5, 1.0)
+    dl.add_text(ImVec2(mx + 23.0, my + bsz + 22.0), u32(th.teal), ln2)
+    return hex_col

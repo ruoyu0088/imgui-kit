@@ -1,4 +1,4 @@
-# imgui-kit v1.3.1 — Complete AI / LLM Coding Reference
+# imgui-kit v1.4.0 — Complete AI / LLM Coding Reference
 
 > Single-file, self-contained API reference for coding agents. Read this file to build complete Windows & Linux desktop or headless WebGL2 apps with `imgui-kit` (`imgui-bundle >= 1.93`, Python `>= 3.10`, zero Pillow/PyOpenGL deps) without reading library source code.
 
@@ -36,6 +36,7 @@ from imgui_kit import (
     __version__,
     # Shell & infra
     DesktopApp, AppSettings, default_settings_path,
+    LayeredConfigStore, deep_merge_dicts, merge_table_list, read_toml_dict,
     SingleInstanceGuard, SystemTrayIcon, activate_existing_instance,
     set_toolwindow_style, get_active_monitor_work_rect, force_focus_window, set_window_ime_enabled,
     FontManager, FontEntry, discover_system_fonts,
@@ -53,11 +54,16 @@ from imgui_kit import (
     # P0 Widgets
     TabItem, TabControl,
     BUILTIN_ICONS, IconButton, ToolbarButton, ToolbarCombo, Toolbar,
+    draw_builtin_icon, icon_tool_button, toolbar_separator,
     Column, DataTable, DataGrid, SplitPane, LogConsole,
     # P1 & P2 Widgets
     PathPicker, Card, CollapsibleCard,
     ModalDialog, MessageDialog, ProgressModal, ShortcutDialog,
     StatusBadge, StatusBar, ImagePreview, InteractiveImageCanvas, ImageCompareView,
+    draw_pixel_magnifier,
+    ANNOTATION_COLORS, Annotation, AnnotationHistory, ImageAnnotationCanvas,
+    annotation_bbox, get_annotation_handles, hit_test_handle, hit_test_annotation,
+    move_annotation, resize_annotation, sample_mosaic_grid, render_annotations_pil,
     AudioWaveformWidget, SteppedSlider, SvgViewer, repair_svg_xml, CodeEditor,
     TomlEditorPanel, TomlFileEntry,
     ICON_KEYS, COLOR_KEYS, resolve_semantic_color,
@@ -114,7 +120,7 @@ class DesktopApp:
 
 **Built-in attributes on `self`**:
 - `self.theme: ThemePalette` — active theme palette
-- `self.fonts: FontManager` — `.use_mono(size=None)`, `.use_ui(size=None)`, `.push_mono()`, `.pop_mono()`, `.open_modal()`, `.request_update(ui_path, ui_size, mono_path, mono_size)`
+- `self.fonts: FontManager` — `.use_mono(size=None)`, `.use_ui(size=None)`, `.register_ui_variant(name, delta_px=0.0, size_px=None)`, `.use_ui_variant(name)`, `.get_ui_variant(name)`, `.push_mono()`, `.pop_mono()`, `.open_modal()`, `.request_update(ui_path, ui_size, mono_path, mono_size)`
 - `self.dialogs: NativeFileDialogManager` — built-in pure Dear ImGui file/folder dialog (`ImGuiFileDialog`, default `mode="imgui"`, auto-rendered by `DesktopApp`, trilingual `zh/en/ja`, breadcrumbs, search, drives, Windows Explorer Quick Access, custom bookmarks): `.open_file(title, initial_path="", filters=None, callback=None, multiselect=False)`, `.save_file(...)`, `.select_folder(title, initial_path="", callback=None)`, `.open_path(title, initial_path="", filters=None, callback=None, multiselect=False)` (combined file-or-folder picker), `.add_bookmark(label, path)`, `.set_bookmarks([(label, path), ...])`, `.is_active() -> bool`
 - `self.settings: AppSettings` — `.get(key, default)`, `.set(key, val)`, `.save()`
 - `self.toasts: ToastManager` — use `self.toast(msg, tone="info", duration=3.0, title="")`
@@ -215,33 +221,43 @@ Every widget's `on_<event>=` constructor argument is shortcut sugar that calls `
 ### 6.1 `TabControl` & `TabItem`
 ```python
 TabItem(key: str, label: TextOrFn, content: Renderable | None = None,
-        badge: TextOrFn = "", tooltip: TextOrFn = "", closable: bool = False, disabled: BoolOrFn = False)
+        badge: TextOrFn = "", tooltip: TextOrFn = "", closable: bool = False, disabled: BoolOrFn = False,
+        icon: str | IconDrawFn = "", short_label: TextOrFn = "")
 
 tabs = TabControl(id: str, tabs: list[TabItem] | None = None, *,
-                  active_key: str = "", on_change=None, on_close=None)
+                  active_key: str = "", group_every: int = 0, fkey_shortcuts: bool = False,
+                  on_change=None, on_close=None)
 # Signals: tabs.changed(key: str), tabs.closed(key: str)
 # Methods: tabs.select(key), tabs.add_tab(item, select=False), tabs.remove_tab(key), tabs.active_key
-# Decoupled mode (e.g. titlebar pills):
-tabs.measure_tabs(style="pills", gap=4.0) -> float
-tabs.render_tabs(style="pills"|"tabs"|"underline", gap=4.0)
+# Decoupled mode (e.g. titlebar pills or compact icon tabs with F1-F12 & 4-key cluster dividers):
+tabs.measure_tabs(style="pills"|"icon_compact", gap=4.0, group_every=None) -> float
+tabs.measure_width(style="icon_compact", gap=4.0, group_every=None) -> float
+tabs.render_tabs(style="pills"|"tabs"|"underline"|"icon_compact", gap=4.0, group_every=None)
 tabs.render_content(bordered=False, height=0.0)
 # Combined mode (tabs above content):
-tabs.render(tab_style="tabs"|"pills"|"underline", height=0.0, bordered=True, use_child=True)
+tabs.render(tab_style="tabs"|"pills"|"underline"|"icon_compact", height=0.0, bordered=True, use_child=True)
 # Note: pass use_child=False when already inside a Card or begin_child().
 ```
 
-### 6.2 `Toolbar`, `IconButton`, `ToolbarButton`, `ToolbarCombo`
+### 6.2 `Toolbar`, `IconButton`, `icon_tool_button`, `toolbar_separator`
 ```python
 # Built-in vector icons (BUILTIN_ICONS):
-# "folder", "clock", "layers", "refresh", "sidebar", "console", "settings",
-# "play", "stop", "plus", "trash", "copy", "search", "download"
+# "folder", "clock", "layers", "refresh", "sidebar", "console", "settings", "play", "stop",
+# "plus", "trash", "copy", "search", "download", "back", "undo", "redo", "clear", "cursor",
+# "rect", "ellipse", "arrow", "pen", "mosaic", "text", "fullscreen", "multi", "magic",
+# "crosshair", "uia", "edit_text", "merge_bbox", "merge_v", "merge_h", "merge_pack"
 # Or pass custom draw_fn(dl: ImDrawList, cx: float, cy: float, col_u32: int) -> None
 
 IconButton(id, icon: str | IconDrawFn, on_click=None, *,
            tooltip="", variant="default"|"accent"|"danger",
            active: BoolOrFn = False, disabled: BoolOrFn = False,
-           popup_renderer: Callable[[], None] | None = None, width: float = 0.0)
+           popup_renderer: Callable[[], None] | None = None, width: float = 0.0, badge: TextOrFn = "")
 # Signal: .clicked()
+
+# Immediate-mode icon tool button with bottom-right shortcut badge, optional expanded label, and disabled tooltip:
+clicked = icon_tool_button(btn_id, icon, theme=None, *, active=False, tone="accent"|"teal",
+                           disabled=False, badge="", label="", tooltip="", height=26.0)
+toolbar_separator(theme=None, height=20.0)
 
 ToolbarButton(id, label: TextOrFn, on_click=None, *,
               variant="default"|"accent"|"danger", tooltip="", disabled=False, width=0.0)
@@ -452,19 +468,24 @@ score = fuzzy_pinyin_score(query: str, text: str) -> int
 score = match_score(query: str, text: str) -> int
 ```
 
-### 6.13b `TomlEditorPanel` (Multi-File TOML Editor)
+### 6.13b `TomlEditorPanel` & `LayeredConfigStore` (Single or Two-Layer TOML Editor)
 ```python
+store = LayeredConfigStore(repo_dir, user_dir=None)  # or LayeredConfigStore.resolve(repo_dir, cli_config_dir=..., env_var=...)
+# Helpers: deep_merge_dicts(base, override), merge_table_list(base_list, override_list, key_fn), read_toml_dict(path)
+# Methods: store.read_pair(rel), store.read_merged_toml(rel), store.source_kind(rel), store.reset_to_default(rel), store.list_toml_files(...)
+
 panel = TomlEditorPanel(
-    configs_dir: Path | str, *,
+    configs_dir: Path | str | None = None, *,
+    config_store: LayeredConfigStore | None = None,  # Enables Alt+1 Local / Alt+2 Repo switcher, status dots, repo-save confirmation
     on_saved: Callable[[Path], None] | Callable[[Path, str], tuple[bool, str]] | None = None,
+    on_reload_rel: Callable[[str], str] | None = None,
     toast: Callable[[str, str], None] | None = None,
     file_groups: Mapping[str, tuple[str, str, str]] | Callable[[Path, Path], TomlFileEntry] | None = None,
     section_order=None, file_order=None, exclude_names=None, recursive=True,
 )
-# Left compact grouped file list + right CodeEditor + live tomllib validation + Ctrl+S save
-# Methods/Props: panel.refresh_file_list(), panel.select_file(path), panel.check_syntax(text) -> bool,
-#                panel.save_current(text=None) -> bool, panel.files, panel.current_path, panel.syntax_error,
-#                panel.render(theme=None, lang=None)
+# Methods/Props: panel.refresh_file_list(), panel.select_file(path), panel.switch_layer("local"|"repo"),
+#                panel.check_syntax(text) -> bool, panel.save_current(text=None, confirm_repo=True) -> bool,
+#                panel.files, panel.current_path, panel.view_layer, panel.syntax_error, panel.render(theme=None, lang=None)
 ```
 
 ### 6.13c Vector Icon Library & Live-Preview Pickers
@@ -574,6 +595,11 @@ if __name__ == "__main__":
 
 - **`SteppedSlider(id, label="", *, value=0.5, min_val=0.0, max_val=1.0, step=0.05, is_int=False, fmt="", tooltip_text="", inline_label=True, on_change=None)`**
   - Ergonomic slider + direct numeric input + `[-]`/`[+]` + arrow-key nudging (`Shift` 10x, `Ctrl` 0.1x). Property `.value`, method `.set_value(val, emit=False)`, signal `.changed(val)`.
+- **`ImageAnnotationCanvas(id="##imgui_kit_annotation_canvas", *, show_toolbar=True, on_change=None)`**
+  - Real-time 60fps `ImDrawList` vector annotation editor (`rect`, `ellipse`, `arrow`, `pen`, `mosaic`, `text`) with single-upload base `GLTexture`, full snapshot `AnnotationHistory` (`Undo/Redo`), right-click move/resize, 8-way handles, arrow-key micro-nudge (`1px` / `Shift 10px`), `C`/`Shift+C` color cycle, `[`/`]` size adjust, double-click/`F2` in-place text edit, and high-DPI export via `export_image()` / `render_annotations_pil(base_img, annotations)`.
+  - Geometry helpers: `annotation_bbox`, `get_annotation_handles`, `hit_test_handle`, `hit_test_annotation`, `move_annotation`, `resize_annotation`, `sample_mosaic_grid`.
+- **`draw_pixel_magnifier(dl, tex_id, image_rgb, px, py, mouse_pos, *, zoom=4, box_size=128.0, selection_rect=None, hint="", theme=None) -> str`**
+  - 2x–8x zoomed pixel loupe with crosshair, viewport edge avoidance, selection size readout, and live `#RRGGBB` color swatch/hex picker.
 - **`InteractiveImageCanvas(id, *, title="", placeholder="", nearest=False, padding=8.0)`**
   - Zoom/pan GPU canvas (`set_file`, `set_rgba`, `set_array`, `set_pil`, `reset_view`, `open_popout`, `destroy`).
   - Methods: `render_toolbar(...)`, `render_canvas(width=0, height=240, allow_left_pan=True, on_overlay=...)`, `render_popout_modal(...)`, or one-call `render(...)`.

@@ -224,6 +224,8 @@ class FontManager:
 
         self.ui_font = None
         self.mono_font = None
+        self._ui_variants: dict[str, tuple[float, float | None]] = {}
+        self._ui_variant_fonts: dict[str, tuple[object, float]] = {}
         self._pending_reload = False
 
         # Modal state
@@ -267,11 +269,62 @@ class FontManager:
 
         return font
 
+    def register_ui_variant(
+        self,
+        name: str,
+        delta_px: float = 0.0,
+        size_px: float | None = None,
+    ) -> None:
+        """Register a natively-baked UI font variant (e.g. for large inputs or headers).
+
+        Avoids ImGui 1.93 dynamic ``ImFontBaked`` glyph-size mismatches on merged CJK/Nerd
+        fonts when scaling ``ui_font`` at runtime. All registered variants are automatically
+        rebuilt whenever ``load_fonts()`` runs (including live font reloads).
+        """
+        key = str(name).strip()
+        if not key:
+            raise ValueError("Font variant name must be non-empty.")
+        self._ui_variants[key] = (float(delta_px), float(size_px) if size_px is not None else None)
+        if self.ui_font is not None:
+            self.request_reload()
+
+    def _resolve_variant_size(self, name: str) -> float:
+        spec = self._ui_variants.get(name)
+        if spec is None:
+            return float(self.ui_size)
+        delta_px, fixed_sz = spec
+        raw = fixed_sz if fixed_sz is not None else (self.ui_size + delta_px)
+        return max(11.0, min(64.0, float(raw)))
+
+    def get_ui_variant(self, name: str) -> tuple[object | None, float]:
+        """Return ``(font, size_px)`` for a registered UI variant (falls back to ``ui_font``)."""
+        cached = self._ui_variant_fonts.get(name)
+        if cached is not None:
+            return cached
+        return self.ui_font, self._resolve_variant_size(name)
+
+    @contextmanager
+    def use_ui_variant(self, name: str):
+        """Context manager pushing a natively-baked UI font variant registered via ``register_ui_variant``."""
+        font, size = self.get_ui_variant(name)
+        if font is not None:
+            imgui.push_font(font, float(size))
+        try:
+            yield
+        finally:
+            if font is not None:
+                imgui.pop_font()
+
     def load_fonts(self) -> None:
-        """Load or reload UI + Monospace fonts (safe in load_additional_fonts or pre_new_frame)."""
+        """Load or reload UI + Monospace + registered UI variant fonts."""
         io = imgui.get_io()
         self.ui_font = self._build_font_chain(self.ui_path, self.ui_size)
         self.mono_font = self._build_font_chain(self.mono_path or self.ui_path, self.mono_size)
+        self._ui_variant_fonts.clear()
+        for v_name in self._ui_variants:
+            v_sz = self._resolve_variant_size(v_name)
+            v_font = self._build_font_chain(self.ui_path, v_sz)
+            self._ui_variant_fonts[v_name] = (v_font, v_sz)
         if self.ui_font is not None:
             io.font_default = self.ui_font
         style = imgui.get_style()

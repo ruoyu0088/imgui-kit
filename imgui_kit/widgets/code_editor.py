@@ -277,6 +277,7 @@ class CodeEditor:
         tr = _EDITOR_I18N.get(lc, _EDITOR_I18N["zh"])
         self._sync_palette(th)
 
+        start_y = imgui.get_cursor_pos_y()
         if self.show_toolbar:
             with accent_button(th):
                 if imgui.button(f"{tr['save']}###{self.id}_save"):
@@ -308,7 +309,11 @@ class CodeEditor:
                 imgui.same_line()
             imgui.text_colored(th.amber if self._dirty else th.text_muted, meta)
 
-        avail_h = height if height > 0.0 else max(100.0, imgui.get_content_region_avail().y)
+        used_toolbar_h = max(0.0, imgui.get_cursor_pos_y() - start_y) if self.show_toolbar else 0.0
+        if height > 0.0:
+            avail_h = max(40.0, height - used_toolbar_h)
+        else:
+            avail_h = max(100.0, imgui.get_content_region_avail().y)
         fonts = current_fonts()
         pushed_mono = bool(fonts is not None and fonts.push_mono())
         try:

@@ -156,6 +156,7 @@ class MessageDialog:
         *,
         danger: bool = False,
         confirm_label: TextOrFn = "",
+        cancel_label: TextOrFn = "",
         on_confirm: Callable[[], None] | None = None,
         on_cancel: Callable[[], None] | None = None,
     ) -> None:
@@ -167,6 +168,7 @@ class MessageDialog:
             danger=danger,
             is_error=False,
             confirm_label=confirm_label,
+            cancel_label=cancel_label,
             on_confirm=on_confirm,
             on_cancel=on_cancel,
         )
@@ -180,6 +182,7 @@ class MessageDialog:
         danger: bool,
         is_error: bool,
         confirm_label: TextOrFn = "",
+        cancel_label: TextOrFn = "",
         on_confirm: Callable[[], None] | None = None,
         on_cancel: Callable[[], None] | None = None,
     ) -> None:
@@ -189,6 +192,7 @@ class MessageDialog:
         self._modal.show_cancel = show_cancel
         self._modal.danger = danger
         self._modal.confirm_label = confirm_label
+        self._modal.cancel_label = cancel_label
         self._modal.confirmed.clear()
         self._modal.cancelled.clear()
         if on_confirm is not None:

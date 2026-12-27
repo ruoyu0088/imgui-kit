@@ -290,10 +290,16 @@ def draw_vector_icon(
     elif icon_key == "pin":
         draw_pin_icon(dl, cx, cy, r * 2.1, fg, pinned=True)
 
-    else:  # "app"
-        dl.add_rect(ImVec2(cx - r * 0.9, cy - r * 0.78), ImVec2(cx + r * 0.9, cy + r * 0.78), fg, 2.5, t)
-        dl.add_line(ImVec2(cx - r * 0.9, cy - r * 0.28), ImVec2(cx + r * 0.9, cy - r * 0.28), fg, t * 0.85)
-        dl.add_circle_filled(ImVec2(cx - r * 0.52, cy - r * 0.53), t * 0.7, fg, 8)
+    else:
+        from .toolbar import BUILTIN_ICONS
+
+        builtin_fn = BUILTIN_ICONS.get(icon_key)
+        if builtin_fn is not None:
+            builtin_fn(dl, cx, cy, fg)
+        else:  # "app" fallback
+            dl.add_rect(ImVec2(cx - r * 0.9, cy - r * 0.78), ImVec2(cx + r * 0.9, cy + r * 0.78), fg, 2.5, t)
+            dl.add_line(ImVec2(cx - r * 0.9, cy - r * 0.28), ImVec2(cx + r * 0.9, cy - r * 0.28), fg, t * 0.85)
+            dl.add_circle_filled(ImVec2(cx - r * 0.52, cy - r * 0.53), t * 0.7, fg, 8)
 
 
 def icon_picker_combo(

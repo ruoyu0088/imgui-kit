@@ -432,6 +432,7 @@ run_screenshot_test(
 | `imgui_kit.fonts` | `FontManager`, `FontEntry`, `discover_windows_fonts`, live reload & Font Settings modal. |
 | `imgui_kit.dialogs` | Built-in pure Dear ImGui `ImGuiFileDialog` (default, desktop + Web, `open_path`, Windows Quick Access, i18n) and `NativeFileDialogManager` with optional native pfd fallback. |
 | `imgui_kit.settings` | `AppSettings` and `default_settings_path` atomic JSON settings store. |
+| `imgui_kit.config_store` | Two-layer Copy-on-Write `LayeredConfigStore` (repo defaults + local override) with `deep_merge_dicts`, `merge_table_list`, and `TomlEditorPanel` dual-layer UI. |
 | `imgui_kit.gl_texture` | `GLTexture` zero-dependency OpenGL 2D RGBA texture wrapper (with virtual/mirror WebGL2 bridge). |
 | `imgui_kit.web` | Pure-Python `WebBridge` HTTP + WebSocket WebGL2 remote UI server (`local+web` mirror and headless `web-only` modes). |
 | `imgui_kit.win32` | `NativeFramelessWindow` (Chrome/VS Code-style Aero Snap), `SingleInstanceGuard`, `SystemTrayIcon`, Win11 rounded corners/borders, PNG/ICO window icons. |
