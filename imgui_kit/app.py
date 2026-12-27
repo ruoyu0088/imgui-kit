@@ -27,6 +27,11 @@ _IS_WIN = sys.platform == "win32"
 
 from imgui_bundle import hello_imgui, imgui, immapp
 
+from .command_bus import (
+    CommandBusServer,
+    PendingExternalCommand,
+    parse_cold_start_command,
+)
 from .dialogs import FileDialogMode, NativeFileDialogManager
 from .fonts import FontManager
 from .gl_texture import GLTexture
@@ -53,6 +58,7 @@ from .win32 import (
     apply_win32_window_icon,
     begin_x11_move_resize,
     destroy_icons,
+    force_focus_window,
     get_screen_cursor_pos,
     get_virtual_screen_bounds,
     get_window_rect,
@@ -175,6 +181,10 @@ class DesktopApp:
         self._web_only_active: bool = False
         self._web_exit_requested: bool = False
         self.restart_requested: bool = False
+        self._bound_palette: Any = None
+        self._command_bus: CommandBusServer | None = None
+        self._pending_external_cmd: PendingExternalCommand | None = parse_cold_start_command()
+        self._cold_start_auto_tried: bool = False
 
         # Native Win32 frameless subclass (Aero Snap, Win+Up/Down/Left/Right, edge dock)
         self._native_frameless = NativeFramelessWindow(min_size=self.min_size, resize_margin=7)
@@ -265,6 +275,72 @@ class DesktopApp:
             io.clear_events_queue()
         except Exception:
             pass
+
+    def _focus_for_external_command(self) -> None:
+        if self._in_tray:
+            self.restore_from_tray()
+        elif self._hwnd and not self._hidden:
+            restore_and_focus_window(self._hwnd)
+        if self._hwnd and not self._hidden:
+            force_focus_window(self._hwnd)
+
+    def bind_command_palette(
+        self,
+        palette: Any,
+        *,
+        expose_external: bool = True,
+        launch_argv: list[str] | tuple[str, ...] | None = None,
+        cwd: str | os.PathLike[str] | None = None,
+        app_name: str | None = None,
+        registry_dir: str | os.PathLike[str] | None = None,
+    ) -> None:
+        """Bind a ``CommandPalette`` to this app and optionally expose it via the local Command Bus."""
+        self._bound_palette = palette
+        if not expose_external:
+            self._command_bus = None
+            return
+        self._command_bus = CommandBusServer(
+            app_id=self.app_id,
+            app_name=app_name or self.title,
+            palette=palette,
+            launch_argv=launch_argv,
+            cwd=cwd,
+            icon_path=self.icon_path or self.ico_path,
+            registry_dir=registry_dir,
+            on_focus=self._focus_for_external_command,
+            defer_to_ui=True,
+        )
+
+    def sync_external_commands(self) -> None:
+        """Rewrite the command registry JSON manifest after dynamically updating palette commands."""
+        if self._command_bus is not None:
+            self._command_bus.sync_manifest()
+
+    def dispatch_pending_external_command(self) -> bool:
+        """Attempt to run any cold-start external command if registered in the bound palette.
+
+        If the target command is not registered yet (e.g. async model/plugin loading),
+        the pending command is preserved so the app can call this method again once ready.
+        """
+        pending = self._pending_external_cmd
+        palette = self._bound_palette
+        if pending is None or palette is None:
+            return False
+        item = palette.find_command(pending.command_id)
+        if item is None or not getattr(item, "expose_external", True):
+            return False
+        self._pending_external_cmd = None
+        from .widgets.command_palette import CommandContext, invoke_command
+
+        ctx = CommandContext(
+            source="external",
+            caller=pending.caller,
+            args=pending.args,
+            cold_start=True,
+        )
+        invoke_command(item, ctx)
+        palette.executed.emit(item)
+        return True
 
     @property
     def is_web_only(self) -> bool:
@@ -554,6 +630,13 @@ class DesktopApp:
         self.dialogs.poll()
         drain_ui_signals()
 
+        if self._command_bus is not None:
+            self._command_bus.drain_ui_requests()
+
+        if not self._cold_start_auto_tried and self._pending_external_cmd is not None and self._bound_palette is not None:
+            self._cold_start_auto_tried = True
+            self.dispatch_pending_external_command()
+
         if self._second_instance_pending:
             self._second_instance_pending = False
             self.on_second_instance()
@@ -567,6 +650,7 @@ class DesktopApp:
             or self.dialogs.is_active()
             or self.toasts.has_active
             or (self._web_bridge is not None and self._web_bridge.is_recently_active())
+            or (self._command_bus is not None and self._command_bus.has_pending)
             or self.is_busy()
         )
         if self.runner_params is not None:
@@ -1193,6 +1277,12 @@ class DesktopApp:
             mode_lbl = "Web-Only" if eff_only else "Local+Web Mirror"
             print(f"[imgui-kit] {mode_lbl} UI listening on {self._web_bridge.host}:{self._web_bridge.port} -> {self._web_bridge.url}")
 
+        if self._command_bus is not None and not hidden:
+            try:
+                await self._command_bus.start()
+            except Exception:
+                pass
+
         if eff_only and eff_port is not None and not hidden:
             try:
                 await self._run_web_only_loop(
@@ -1201,6 +1291,8 @@ class DesktopApp:
                     on_frame=on_frame,
                 )
             finally:
+                if self._command_bus is not None:
+                    await self._command_bus.stop()
                 if self._web_bridge is not None:
                     await self._web_bridge.stop()
                     self._web_bridge = None
@@ -1217,6 +1309,8 @@ class DesktopApp:
             )
             await immapp.run_async(rp)
         finally:
+            if self._command_bus is not None:
+                await self._command_bus.stop()
             self._destroy_tray_icon()
             self._release_single_instance()
             if self._web_bridge is not None:

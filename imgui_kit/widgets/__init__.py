@@ -33,7 +33,7 @@ from .base import (
 )
 from .card import Card, CollapsibleCard
 from .code_editor import CodeEditor
-from .command_palette import CommandItem, CommandPalette
+from .command_palette import CommandContext, CommandItem, CommandPalette, invoke_command
 from .console import LogConsole, LogEntry, LogLevel
 from .data_form import DataForm, FieldEditor, FieldSpec
 from .data_grid import DataGrid
@@ -134,8 +134,10 @@ __all__ = [
     "Card",
     "CollapsibleCard",
     "CodeEditor",
+    "CommandContext",
     "CommandItem",
     "CommandPalette",
+    "invoke_command",
     "FormGrid",
     "DataForm",
     "FieldSpec",

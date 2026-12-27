@@ -3,6 +3,18 @@
 __version__ = "1.4.0"
 
 from .app import DesktopApp
+from .command_bus import (
+    CommandBusServer,
+    PendingExternalCommand,
+    RegisteredApp,
+    RegisteredCommand,
+    command_registry_dir,
+    default_launch_argv,
+    discover_registered_apps,
+    invoke_registered_command,
+    parse_cold_start_command,
+    serialize_command_item,
+)
 from .config_store import (
     DEFAULT_LOCAL_DIR_NAME,
     LayeredConfigStore,
@@ -71,6 +83,7 @@ from .widgets import (
     CollapsibleCard,
     ColorPickerButton,
     Column,
+    CommandContext,
     CommandItem,
     CommandPalette,
     DataForm,
@@ -144,6 +157,7 @@ from .widgets import (
     icon_tool_button,
     inline_label_row,
     int_stepper,
+    invoke_command,
     load_image_rgb,
     move_annotation,
     open_in_explorer,
@@ -197,6 +211,16 @@ from .win32 import (
 __all__ = [
     "__version__",
     "DesktopApp",
+    "CommandBusServer",
+    "PendingExternalCommand",
+    "RegisteredApp",
+    "RegisteredCommand",
+    "command_registry_dir",
+    "default_launch_argv",
+    "discover_registered_apps",
+    "invoke_registered_command",
+    "parse_cold_start_command",
+    "serialize_command_item",
     "DEFAULT_LOCAL_DIR_NAME",
     "LayeredConfigStore",
     "deep_merge_dicts",
@@ -295,8 +319,10 @@ __all__ = [
     "Card",
     "CollapsibleCard",
     "CodeEditor",
+    "CommandContext",
     "CommandItem",
     "CommandPalette",
+    "invoke_command",
     "FormGrid",
     "DataForm",
     "FieldSpec",

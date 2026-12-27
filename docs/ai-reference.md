@@ -36,6 +36,9 @@ from imgui_kit import (
     __version__,
     # Shell & infra
     DesktopApp, AppSettings, default_settings_path,
+    CommandBusServer, PendingExternalCommand, RegisteredApp, RegisteredCommand,
+    command_registry_dir, discover_registered_apps, invoke_registered_command,
+    parse_cold_start_command, default_launch_argv,
     LayeredConfigStore, deep_merge_dicts, merge_table_list, read_toml_dict,
     SingleInstanceGuard, SystemTrayIcon, activate_existing_instance,
     set_toolwindow_style, get_active_monitor_work_rect, force_focus_window, set_window_ime_enabled,
@@ -69,7 +72,7 @@ from imgui_kit import (
     ICON_KEYS, COLOR_KEYS, resolve_semantic_color,
     draw_vector_icon, draw_gear_icon, draw_pin_icon, icon_picker_combo, color_picker_combo,
     ToastManager, FormGrid, DataForm, FieldSpec, SearchInput, ColorPickerButton,
-    CommandItem, CommandPalette, TreeNode, TreeView, Sparkline, MetricCard,
+    CommandContext, CommandItem, CommandPalette, invoke_command, TreeNode, TreeView, Sparkline, MetricCard,
     # Low-level helpers
     render_content, resolve_text, resolve_bool,
     current_theme, current_lang, current_fonts, current_dialogs,
@@ -133,6 +136,9 @@ class DesktopApp:
 - `self.save_settings()` / `self.request_exit()` / `self.request_restart()` / `self.restart_requested`
 - `self.set_min_size(width: int, height: int)` — dynamically resize minimum window bounds (synced to `NativeFramelessWindow` for morphing between full app, centered launcher, and docked sidebar)
 - `self.clear_input_state()` — clears `io.clear_input_keys()` + `io.clear_events_queue()` (auto-called in `hide_to_tray()` and `restore_from_tray()` to prevent stuck keys)
+- `self.bind_command_palette(palette, *, expose_external=True, launch_argv=None, cwd=None, app_name=None, registry_dir=None)` — binds a `CommandPalette` and publishes it over the local Command Bus (`127.0.0.1:0` JSON-line IPC + atomic `<app_id>.json` manifest in `%LOCALAPPDATA%\imgui-kit\command_registry\`)
+- `self.sync_external_commands()` — rewrites the registry JSON after dynamically modifying palette commands
+- `self.dispatch_pending_external_command() -> bool` — executes any cold-start `--ik-cmd` / `IMGUI_KIT_PENDING_CMD` command (auto-attempted on frame 1; preserved until ready if the command is registered asynchronously)
 - `self.hide_to_tray() -> bool` / `self.restore_from_tray()` / `self.is_in_tray` / `self.set_minimize_to_tray(enabled)` / `self.set_close_to_tray(enabled)`
 - `self.is_web_only` / `self.web_url`
 - `self.run(*, hidden=False, smoke_frames=0, force_theme=None, on_frame=None, web_port=None, web_host=None, web_only=None, web_token=None)`
@@ -453,15 +459,24 @@ df = DataForm(id, data: dict | dataclass, *,
 #                df.get_editor_kind(k), df.field_names, df.to_dict(), df.readonly, df.set_readonly(bool), df.render()
 ```
 
-### 6.13 `CommandPalette` (`Ctrl+K`) & Fuzzy Pinyin Matcher
+### 6.13 `CommandPalette` (`Ctrl+K`), Command Bus & Fuzzy Pinyin Matcher
 ```python
-CommandItem(id: str, title: TextOrFn, action: Callable[[], None],
-            category: TextOrFn = "", shortcut: str = "", keywords: str = "")
+CommandContext(source: "internal"|"external" = "internal", caller: str = "", args: str = "", cold_start: bool = False)
+CommandItem(id: str, title: TextOrFn, action: Callable[[], None] | Callable[[CommandContext], None],
+            category: TextOrFn = "", shortcut: str = "", keywords: str = "",
+            expose_external: bool = True, ask_args: bool = False, args_hint: str = "", accepts_args: bool = True)
+# Helper: invoke_command(item, ctx) — supports both 0-arg and (CommandContext) actions
+
 pal = CommandPalette(id="##command_palette", commands=(), *,
                      ctrl_k_shortcut=True, pinyin_search=True,
                      width=540.0, max_height=340.0, on_execute=None)
 # Single-Enter execution (even while InputText is focused) + Chinese full/initials/fuzzy pinyin search
-# Signal: pal.executed(CommandItem) | Methods: pal.add_command(c), pal.set_commands(list), pal.open(), pal.render()
+# Signal: pal.executed(CommandItem) | Methods: pal.add_command(c), pal.set_commands(list), pal.find_command(id), pal.open(), pal.render()
+
+# External launcher client API (e.g. KeyDeck Launcher):
+apps = discover_registered_apps(registry_dir=None, *, check_online=True)  # -> list[RegisteredApp]
+ok, msg = invoke_registered_command(app, command_id, *, args="", caller="external", focus=True, timeout=1.5)
+# Hot IPC when online (restores & focuses window, runs on UI thread); cold-start fallback via launch_argv + --ik-cmd / IMGUI_KIT_PENDING_* env vars
 
 # Standalone matcher (0..100, >= MIN_SCORE=30 is a match; pypinyin optional, degrades gracefully):
 score = fuzzy_pinyin_score(query: str, text: str) -> int

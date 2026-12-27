@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Sequence
+import inspect
+from typing import Any, Callable, Literal, Sequence
 
 from imgui_bundle import ImVec2, imgui
 
@@ -19,15 +20,55 @@ _PAL_I18N: dict[str, dict[str, str]] = {
 }
 
 
+@dataclass(frozen=True)
+class CommandContext:
+    """Execution context passed to ``CommandItem.action`` when it accepts a parameter."""
+
+    source: Literal["internal", "external"] = "internal"
+    caller: str = ""
+    args: str = ""
+    cold_start: bool = False
+
+
 @dataclass
 class CommandItem:
-    """Single executable entry displayed inside a ``CommandPalette``."""
+    """Single executable entry displayed inside a ``CommandPalette`` and optionally exposed over IPC."""
+
     id: str
     title: TextOrFn
-    action: Callable[[], None]
+    action: Callable[..., Any]
     category: TextOrFn = ""
     shortcut: str = ""
     keywords: str = ""
+    expose_external: bool = True
+    ask_args: bool = False
+    args_hint: str = ""
+    accepts_args: bool = True
+
+
+def invoke_command(item: CommandItem, ctx: CommandContext | None = None) -> Any:
+    """Invoke ``item.action`` supporting both legacy 0-arg and ``(CommandContext)`` callables."""
+    eff_ctx = ctx if ctx is not None else CommandContext(source="internal")
+    action = item.action
+    try:
+        sig = inspect.signature(action)
+        accepts_ctx = False
+        for p in sig.parameters.values():
+            if p.kind in (
+                inspect.Parameter.POSITIONAL_ONLY,
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                inspect.Parameter.VAR_POSITIONAL,
+            ):
+                accepts_ctx = True
+                break
+        if accepts_ctx:
+            return action(eff_ctx)
+        return action()
+    except (TypeError, ValueError):
+        try:
+            return action(eff_ctx)
+        except TypeError:
+            return action()
 
 
 class CommandPalette:
@@ -67,6 +108,13 @@ class CommandPalette:
     def set_commands(self, items: Sequence[CommandItem]) -> None:
         """Replace all registered commands in the palette."""
         self.commands = list(items)
+
+    def find_command(self, command_id: str) -> CommandItem | None:
+        """Return the ``CommandItem`` matching ``command_id``, or ``None``."""
+        for cmd in self.commands:
+            if cmd.id == command_id:
+                return cmd
+        return None
 
     def open(self) -> None:
         """Open the command palette popup and reset the search query."""
@@ -218,7 +266,7 @@ class CommandPalette:
         if trigger_cmd is not None:
             imgui.close_current_popup()
             imgui.end_popup()
-            trigger_cmd.action()
+            invoke_command(trigger_cmd, CommandContext(source="internal"))
             self.executed.emit(trigger_cmd)
             return
 
