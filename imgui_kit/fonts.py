@@ -20,8 +20,10 @@ from typing import Callable
 
 from imgui_bundle import imgui
 
+from .theme import u32, with_alpha
 from .widgets import int_stepper
-from .widgets.base import current_dialogs
+from .widgets.base import current_dialogs, current_theme
+from .widgets.helpers import tooltip, trim_label
 
 try:
     import winreg
@@ -236,6 +238,8 @@ class FontManager:
         self._draft_mono_size = self.mono_size
         self._file_dialog = None
         self._file_dialog_target = ""
+        self._scroll_ui_to_selected = False
+        self._scroll_mono_to_selected = False
 
     def _build_font_chain(self, primary_path: str, size_px: float):
         io = imgui.get_io()
@@ -357,7 +361,18 @@ class FontManager:
         self._draft_ui_size = self.ui_size
         self._draft_mono_path = self.mono_path
         self._draft_mono_size = self.mono_size
+        self._scroll_ui_to_selected = True
+        self._scroll_mono_to_selected = True
         self.modal_open = True
+
+    def _font_display_name(self, path: str) -> str:
+        if not path:
+            return "系统默认"
+        norm = os.path.normcase(os.path.abspath(path))
+        for fe in self._catalog:
+            if os.path.normcase(os.path.abspath(fe.path)) == norm:
+                return fe.name
+        return os.path.basename(path) or path
 
     def is_dialog_active(self) -> bool:
         """Return ``True`` while a font file browser dialog is open (kept for compatibility)."""
@@ -379,8 +394,10 @@ class FontManager:
             if chosen and os.path.isfile(chosen):
                 if target == "ui":
                     self._draft_ui_path = chosen
+                    self._scroll_ui_to_selected = True
                 elif target == "mono":
                     self._draft_mono_path = chosen
+                    self._scroll_mono_to_selected = True
 
         dlg.open_file(title, start_dir, ["Font Files (*.ttf *.ttc *.otf)", "*.ttf *.ttc *.otf"], _on_picked)
 
@@ -408,14 +425,43 @@ class FontManager:
         imgui.text_wrapped("可独立设置界面字体与等宽数据字体（支持 Windows 已安装字体，自动合并中文与符号回退层，无需重启即时生效）。")
         imgui.spacing()
 
+        th = current_theme()
         avail = imgui.get_content_region_avail()
         col_w = (avail.x - 10.0) * 0.5
         col_h = max(210.0, avail.y - 106.0)
+
+        def _render_selected_badge(path: str) -> None:
+            name = self._font_display_name(path)
+            imgui.text_colored(th.text_muted, "当前:")
+            imgui.same_line(0.0, 6.0)
+            max_w = max(80.0, imgui.get_content_region_avail().x - 4.0)
+            imgui.text_colored(th.accent, trim_label(name, max_w))
+            if path:
+                tooltip(f"{name}\n{path}")
+
+        def _render_font_row(fe: FontEntry, selected: bool, uid: str) -> bool:
+            dl = imgui.get_window_draw_list()
+            p0 = imgui.get_cursor_screen_pos()
+            row_h = max(22.0, imgui.get_text_line_height() + 6.0)
+            row_w = max(60.0, imgui.get_content_region_avail().x)
+            if selected:
+                p1 = imgui.ImVec2(p0.x + row_w, p0.y + row_h)
+                dl.add_rect_filled(p0, p1, u32(with_alpha(th.accent, 0.22 if th.is_dark else 0.14)), 4.0)
+                dl.add_rect_filled(
+                    imgui.ImVec2(p0.x, p0.y + 3.0),
+                    imgui.ImVec2(p0.x + 3.0, p1.y - 3.0),
+                    u32(th.accent),
+                    1.5,
+                )
+            label = f"  ✓ {fe.name}##{uid}" if selected else f"  {fe.name}##{uid}"
+            clicked = bool(imgui.selectable(label, selected, 0, imgui.ImVec2(0.0, row_h))[0])
+            return clicked
 
         # Left: UI Font
         imgui.begin_child("##ui_font_col", imgui.ImVec2(col_w, col_h), imgui.ChildFlags_.borders,
                           imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse)
         imgui.text("界面字体 (UI Font)")
+        _render_selected_badge(self._draft_ui_path)
         imgui.align_text_to_frame_padding()
         imgui.text("字号:")
         imgui.same_line()
@@ -434,8 +480,11 @@ class FontManager:
             if q_ui and q_ui not in fe.name.lower():
                 continue
             selected = bool(self._draft_ui_path) and os.path.normcase(fe.path) == os.path.normcase(self._draft_ui_path)
-            if imgui.selectable(f"{fe.name}##u_{fe.path}", selected)[0]:
+            if _render_font_row(fe, selected, f"u_{fe.path}"):
                 self._draft_ui_path = fe.path
+            if selected and self._scroll_ui_to_selected:
+                imgui.set_scroll_here_y(0.5)
+                self._scroll_ui_to_selected = False
         imgui.end_child()
         imgui.end_child()
 
@@ -445,6 +494,7 @@ class FontManager:
         imgui.begin_child("##mono_font_col", imgui.ImVec2(col_w, col_h), imgui.ChildFlags_.borders,
                           imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse)
         imgui.text("等宽字体 (Monospace)")
+        _render_selected_badge(self._draft_mono_path)
         imgui.align_text_to_frame_padding()
         imgui.text("字号:")
         imgui.same_line()
@@ -467,8 +517,11 @@ class FontManager:
             if q_m and q_m not in fe.name.lower():
                 continue
             selected = bool(self._draft_mono_path) and os.path.normcase(fe.path) == os.path.normcase(self._draft_mono_path)
-            if imgui.selectable(f"{fe.name}##m_{fe.path}", selected)[0]:
+            if _render_font_row(fe, selected, f"m_{fe.path}"):
                 self._draft_mono_path = fe.path
+            if selected and self._scroll_mono_to_selected:
+                imgui.set_scroll_here_y(0.5)
+                self._scroll_mono_to_selected = False
         imgui.end_child()
         imgui.end_child()
 
@@ -498,6 +551,8 @@ class FontManager:
             self._draft_ui_size = 16.0
             self._draft_mono_path = _first_existing(_DEFAULT_MONO_CANDIDATES)
             self._draft_mono_size = 15.0
+            self._scroll_ui_to_selected = True
+            self._scroll_mono_to_selected = True
         imgui.same_line()
         if imgui.button("关闭", imgui.ImVec2(80, 0)):
             imgui.close_current_popup()
