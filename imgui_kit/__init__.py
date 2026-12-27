@@ -178,6 +178,7 @@ from .widgets import (
     trim_label,
     wrap_lines_to_width,
     wrapped_tooltip,
+    wsola_time_stretch,
 )
 from .win32 import (
     NativeFramelessWindow,
@@ -355,6 +356,7 @@ __all__ = [
     "sample_mosaic_grid",
     "render_annotations_pil",
     "AudioWaveformWidget",
+    "wsola_time_stretch",
     "SteppedSlider",
     "SvgViewer",
     "repair_svg_xml",

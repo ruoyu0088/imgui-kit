@@ -457,11 +457,16 @@ class ImGuiKitDemoApp(DesktopApp):
         )
         self.audio_wave = AudioWaveformWidget(
             "##demo_audio_wave",
-            label=lambda: self._t("交互式音频波形 (支持缩放 / 选区播放 / 录音 / WAV & MP3 导出)", "AudioWaveformWidget (Zoom / Region Play / Record / WAV & MP3)", "インタラクティブ音声波形"),
+            label=lambda: self._t(
+                "交互式音频波形 (流式播放/暂停 / 变速不变调 0.5x~2.0x / 快进快退 / 快捷键 / 录音 / WAV & MP3)",
+                "AudioWaveformWidget (Stream Play/Pause / Pitch-Preserving Speed / Seek / Shortcuts / Record / Export)",
+                "インタラクティブ音声波形 (再生・一時停止 / 音程維持速度 / シーク / ショートカット)",
+            ),
             sample_rate=24000,
             height=110.0,
             allow_record=True,
             allow_export=True,
+            enable_shortcuts=True,
         )
         self.svg_viewer = SvgViewer(
             "##demo_svg_viewer",
@@ -1182,6 +1187,15 @@ class ImGuiKitDemoApp(DesktopApp):
     def _render_media_audio_subtab(self) -> None:
         with Card("##aud_card", self._t("交互式音频波形 (AudioWaveformWidget)", "AudioWaveformWidget", "音声波形ウィジェット")):
             self.audio_wave.render()
+            imgui.spacing()
+            imgui.text_colored(
+                self.theme.text_muted,
+                self._t(
+                    "快捷键 (enable_shortcuts=True)：Space / Alt+P 播放暂停 | ←/→ / Alt+←/→ 快退快进 (Shift 5s) | [/] / Alt+↓/↑ 调速 | \\ / Alt+0 重置 1.0x",
+                    "Shortcuts (enable_shortcuts=True): Space / Alt+P Play-Pause | Left/Right or Alt+Left/Right Seek (Shift 5s) | [/] or Alt+Down/Up Speed | \\ or Alt+0 Reset 1.0x",
+                    "ショートカット: Space / Alt+P 再生・一時停止 | ←/→ シーク | [/] 速度調整 | \\ / Alt+0 1.0x リセット",
+                ),
+            )
 
     def _render_media_svg_subtab(self) -> None:
         with Card("##svg_card", self._t("SVG 矢量图预览 (SvgViewer)", "SvgViewer", "SVG ビューア"), auto_height=False):

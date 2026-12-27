@@ -16,7 +16,7 @@ from .annotation_canvas import (
     resize_annotation,
     sample_mosaic_grid,
 )
-from .audio_waveform import AudioWaveformWidget
+from .audio_waveform import AudioWaveformWidget, wsola_time_stretch
 from .base import (
     BoolOrFn,
     Renderable,
@@ -170,6 +170,7 @@ __all__ = [
     "sample_mosaic_grid",
     "render_annotations_pil",
     "AudioWaveformWidget",
+    "wsola_time_stretch",
     "SteppedSlider",
     "SvgViewer",
     "repair_svg_xml",
