@@ -30,7 +30,7 @@ jobs:
       - name: Install package with web extra and test dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[web]" pytest numpy zstandard
+          pip install -e ".[web]" pytest numpy pillow zstandard
 
       - name: Run pytest (Windows, skip WGL-only test on GPU-less runner)
         if: runner.os == 'Windows'
