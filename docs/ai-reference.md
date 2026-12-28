@@ -70,7 +70,7 @@ from imgui_kit import (
     move_annotation, resize_annotation, sample_mosaic_grid, render_annotations_pil,
     AudioWaveformWidget, wsola_time_stretch, SteppedSlider, SvgViewer, repair_svg_xml, CodeEditor,
     TomlEditorPanel, TomlFileEntry,
-    ICON_KEYS, COLOR_KEYS, resolve_semantic_color,
+    ICON_KEYS, COLOR_KEYS, icon_display_name, color_display_name, resolve_semantic_color,
     draw_vector_icon, draw_gear_icon, draw_pin_icon, icon_picker_combo, color_picker_combo,
     ToastManager, FormGrid, DataForm, FieldSpec, SearchInput, ColorPickerButton,
     CommandArgChoice, CommandContext, CommandItem, CommandPalette, invoke_command, TreeNode, TreeView, Sparkline, MetricCard,
@@ -521,8 +521,9 @@ col = resolve_semantic_color(theme, color_key)
 draw_vector_icon(dl, x, y, size, icon_key, color_key, theme)
 draw_gear_icon(dl, cx, cy, size, col_u32)
 draw_pin_icon(dl, cx, cy, size, col_u32, pinned=True)
-changed, icon_key = icon_picker_combo("##icon", cur_icon, theme, color_key="accent", width=-1.0)
-changed, color_key = color_picker_combo("##color", cur_color, theme, width=-1.0)
+changed, icon_key = icon_picker_combo("##icon", cur_icon, theme, color_key="accent", width=-1.0, lang=None)
+changed, color_key = color_picker_combo("##color", cur_color, theme, width=-1.0, lang=None)
+# Localized labels: icon_display_name(icon_key, lang=None), color_display_name(color_key, lang=None)
 ```
 
 ### 6.14 `TreeView` & `TreeNode`

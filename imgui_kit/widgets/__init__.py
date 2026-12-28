@@ -61,11 +61,13 @@ from .icons import (
     COLOR_KEYS,
     ICON_KEYS,
     IconDrawFn,
+    color_display_name,
     color_picker_combo,
     draw_builtin_icon,
     draw_gear_icon,
     draw_pin_icon,
     draw_vector_icon,
+    icon_display_name,
     icon_picker_combo,
     resolve_semantic_color,
 )
@@ -189,6 +191,8 @@ __all__ = [
     # Vector icons & pickers
     "ICON_KEYS",
     "COLOR_KEYS",
+    "icon_display_name",
+    "color_display_name",
     "resolve_semantic_color",
     "draw_vector_icon",
     "draw_gear_icon",

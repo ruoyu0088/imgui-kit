@@ -413,6 +413,60 @@ class WidgetLogicTests(unittest.TestCase):
         aw = AudioWaveformWidget("##aw_destroy")
         aw.destroy()
 
+    def test_trilingual_i18n_icons_fonts_and_config_store(self) -> None:
+        import tempfile
+        from imgui_kit import (
+            COLOR_KEYS,
+            FontManager,
+            ICON_KEYS,
+            LayeredConfigStore,
+            color_display_name,
+            icon_display_name,
+        )
+        from imgui_kit.config_store import _CONFIG_STORE_I18N
+        from imgui_kit.fonts import _FONT_I18N
+        from imgui_kit.widgets.icons import _COLOR_LABELS_I18N, _ICON_LABELS_I18N
+
+        # Every ICON_KEYS / COLOR_KEYS entry has zh, en, ja translations
+        for lang in ("zh", "en", "ja"):
+            for k, _ in ICON_KEYS:
+                self.assertIn(k, _ICON_LABELS_I18N[lang])
+                self.assertTrue(icon_display_name(k, lang))
+            for k, _ in COLOR_KEYS:
+                self.assertIn(k, _COLOR_LABELS_I18N[lang])
+                self.assertTrue(color_display_name(k, lang))
+        self.assertEqual(icon_display_name("folder", "en"), "Folder")
+        self.assertEqual(icon_display_name("folder", "ja"), "フォルダ")
+        self.assertEqual(color_display_name("accent", "en"), "Accent Blue")
+        self.assertEqual(color_display_name("accent", "ja"), "アクセント青")
+
+        # FontManager trilingual keys complete and default display name localized
+        self.assertEqual(set(_FONT_I18N["zh"].keys()), set(_FONT_I18N["en"].keys()))
+        self.assertEqual(set(_FONT_I18N["zh"].keys()), set(_FONT_I18N["ja"].keys()))
+        fm = FontManager()
+        self.assertEqual(fm._font_display_name("", lang="zh"), "系统默认")
+        self.assertEqual(fm._font_display_name("", lang="en"), "System Default")
+        self.assertEqual(fm._font_display_name("", lang="ja"), "システム既定")
+
+        # LayeredConfigStore trilingual keys complete and messages localized
+        self.assertEqual(set(_CONFIG_STORE_I18N["zh"].keys()), set(_CONFIG_STORE_I18N["en"].keys()))
+        self.assertEqual(set(_CONFIG_STORE_I18N["zh"].keys()), set(_CONFIG_STORE_I18N["ja"].keys()))
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            user = Path(tmp) / "user"
+            repo.mkdir()
+            (repo / "a.toml").write_text("x = 1\n", encoding="utf-8")
+            store = LayeredConfigStore(repo, user)
+            self.assertEqual(store.source_label("a.toml", lang="zh"), "仓库默认")
+            self.assertEqual(store.source_label("a.toml", lang="en"), "Repo Default")
+            self.assertEqual(store.source_label("a.toml", lang="ja"), "リポジトリ既定")
+            ok_en, msg_en = store.reset_to_default("a.toml", lang="en")
+            self.assertFalse(ok_en)
+            self.assertIn("already using", msg_en)
+            ok_ja, msg_ja = store.sync_to_repo("a.toml", lang="ja")
+            self.assertFalse(ok_ja)
+            self.assertIn("存在しません", msg_ja)
+
 
 if __name__ == "__main__":
     unittest.main()

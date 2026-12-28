@@ -15,6 +15,7 @@ from typing import Callable
 from imgui_bundle import ImVec2, ImVec4, imgui
 
 from ..theme import ThemePalette, u32, with_alpha
+from .base import current_lang
 
 IconDrawFn = Callable[[imgui.ImDrawList, float, float, int], None]
 GlyphDrawFn = Callable[[imgui.ImDrawList, float, float, float, int], None]
@@ -91,6 +92,166 @@ COLOR_KEYS: tuple[tuple[str, str], ...] = (
     ("indigo", "靛蓝"),
     ("slate", "灰蓝"),
 )
+
+_ICON_LABELS_I18N: dict[str, dict[str, str]] = {
+    "zh": dict(ICON_KEYS),
+    "en": {
+        "folder": "Folder",
+        "config": "Config / Sliders",
+        "dev": "Dev / Terminal",
+        "code": "Code / Brackets",
+        "tools": "Tools / Bolt",
+        "device": "Device / Monitor",
+        "win_settings": "System Settings",
+        "commander": "Window Command",
+        "calc": "Calculator",
+        "app": "Application",
+        "note": "Note / Document",
+        "star": "Favorite / Star",
+        "link": "Link / URL",
+        "mail": "Mail / Message",
+        "key": "Key / Account",
+        "cloud": "Cloud / Network",
+        "server": "Server / SSH",
+        "chat": "Chat / Template",
+        "gear": "Gear / Settings",
+        "pin": "Pin / Always on Top",
+        "clock": "Clock / History",
+        "layers": "Layers / Stack",
+        "refresh": "Refresh / Reload",
+        "sidebar": "Sidebar",
+        "console": "Console",
+        "play": "Play / Run",
+        "stop": "Stop",
+        "plus": "Add / Plus",
+        "trash": "Delete / Trash",
+        "copy": "Copy",
+        "search": "Search",
+        "download": "Download / Export",
+        "back": "Back",
+        "undo": "Undo",
+        "redo": "Redo",
+        "clear": "Clear / Close",
+        "cursor": "Select Cursor",
+        "rect": "Rectangle",
+        "ellipse": "Ellipse",
+        "arrow": "Arrow",
+        "pen": "Pen",
+        "mosaic": "Mosaic",
+        "text": "Text",
+        "fullscreen": "Fullscreen",
+        "multi": "Multi-Window",
+        "magic": "Magic / Auto",
+        "crosshair": "Crosshair / Capture",
+        "uia": "UI Element",
+        "edit_text": "Edit Text",
+        "merge_bbox": "Merge Bounds",
+        "merge_v": "Merge Vertical",
+        "merge_h": "Merge Horizontal",
+        "merge_pack": "Pack Grid",
+    },
+    "ja": {
+        "folder": "フォルダ",
+        "config": "設定 / スライダー",
+        "dev": "開発 / ターミナル",
+        "code": "コード",
+        "tools": "ツール / クイック",
+        "device": "デバイス / 画面",
+        "win_settings": "システム設定",
+        "commander": "ウィンドウ操作",
+        "calc": "電卓",
+        "app": "アプリ",
+        "note": "メモ / 文書",
+        "star": "お気に入り",
+        "link": "リンク / URL",
+        "mail": "メール",
+        "key": "鍵 / アカウント",
+        "cloud": "クラウド",
+        "server": "サーバー / SSH",
+        "chat": "チャット / テンプレート",
+        "gear": "歯車 / 設定",
+        "pin": "ピン留め",
+        "clock": "時計 / 履歴",
+        "layers": "レイヤー",
+        "refresh": "更新 / 再読込",
+        "sidebar": "サイドバー",
+        "console": "コンソール",
+        "play": "再生 / 実行",
+        "stop": "停止",
+        "plus": "追加",
+        "trash": "削除 / ゴミ箱",
+        "copy": "コピー",
+        "search": "検索",
+        "download": "ダウンロード",
+        "back": "戻る",
+        "undo": "元に戻す",
+        "redo": "やり直し",
+        "clear": "クリア / 閉じる",
+        "cursor": "選択カーソル",
+        "rect": "矩形",
+        "ellipse": "楕円",
+        "arrow": "矢印",
+        "pen": "ペン",
+        "mosaic": "モザイク",
+        "text": "テキスト",
+        "fullscreen": "全画面",
+        "multi": "複数ウィンドウ",
+        "magic": "自動 / マジック",
+        "crosshair": "照準 / キャプチャ",
+        "uia": "UI 要素",
+        "edit_text": "テキスト編集",
+        "merge_bbox": "範囲結合",
+        "merge_v": "縦に結合",
+        "merge_h": "横に結合",
+        "merge_pack": "グリッド配置",
+    },
+}
+
+_COLOR_LABELS_I18N: dict[str, dict[str, str]] = {
+    "zh": dict(COLOR_KEYS),
+    "en": {
+        "accent": "Accent Blue",
+        "cyan": "Cyan",
+        "teal": "Teal",
+        "green": "Green",
+        "lime": "Lime",
+        "amber": "Amber",
+        "orange": "Orange",
+        "red": "Red",
+        "rose": "Rose",
+        "purple": "Purple",
+        "indigo": "Indigo",
+        "slate": "Slate",
+    },
+    "ja": {
+        "accent": "アクセント青",
+        "cyan": "シアン",
+        "teal": "ティール",
+        "green": "グリーン",
+        "lime": "ライム",
+        "amber": "アンバー",
+        "orange": "オレンジ",
+        "red": "レッド",
+        "rose": "ローズ",
+        "purple": "パープル",
+        "indigo": "インディゴ",
+        "slate": "スレート",
+    },
+}
+
+
+def icon_display_name(icon_key: str, lang: str | None = None) -> str:
+    """Return the localized display label for ``icon_key`` in ``zh``, ``en``, or ``ja``."""
+    lc = current_lang(lang)
+    table = _ICON_LABELS_I18N.get(lc, _ICON_LABELS_I18N["en"])
+    return table.get(icon_key, _ICON_LABELS_I18N["zh"].get(icon_key, icon_key))
+
+
+def color_display_name(color_key: str, lang: str | None = None) -> str:
+    """Return the localized display label for ``color_key`` in ``zh``, ``en``, or ``ja``."""
+    lc = current_lang(lang)
+    table = _COLOR_LABELS_I18N.get(lc, _COLOR_LABELS_I18N["en"])
+    return table.get(color_key, _COLOR_LABELS_I18N["zh"].get(color_key, color_key))
 
 
 def resolve_semantic_color(theme: ThemePalette, color_key: str) -> imgui.ImVec4:
@@ -820,11 +981,13 @@ def icon_picker_combo(
     *,
     color_key: str = "accent",
     width: float = -1.0,
+    lang: str | None = None,
 ) -> tuple[bool, str]:
     """Combo box displaying each vector icon directly in both the preview button and dropdown rows."""
+    lc = current_lang(lang)
     key_map = dict(ICON_KEYS)
     cur_key = current_key if current_key in key_map else ICON_KEYS[0][0]
-    cur_lbl = key_map[cur_key]
+    cur_lbl = icon_display_name(cur_key, lc)
 
     parent_dl = imgui.get_window_draw_list()
     p0 = imgui.get_cursor_screen_pos()
@@ -836,7 +999,8 @@ def icon_picker_combo(
     if imgui.begin_combo(widget_id, f"      {cur_lbl}"):
         pop_dl = imgui.get_window_draw_list()
         row_h = max(24.0, imgui.get_text_line_height() + 8.0)
-        for key, lbl in ICON_KEYS:
+        for key, _lbl_zh in ICON_KEYS:
+            lbl = icon_display_name(key, lc)
             rp = imgui.get_cursor_screen_pos()
             is_sel = key == cur_key
             if imgui.selectable(f"      {lbl}##{widget_id}_{key}", is_sel, 0, ImVec2(0.0, row_h))[0]:
@@ -858,11 +1022,13 @@ def color_picker_combo(
     theme: ThemePalette,
     *,
     width: float = -1.0,
+    lang: str | None = None,
 ) -> tuple[bool, str]:
     """Combo box displaying each theme color swatch directly in both the preview button and dropdown rows."""
+    lc = current_lang(lang)
     key_map = dict(COLOR_KEYS)
     cur_key = current_key if current_key in key_map else COLOR_KEYS[0][0]
-    cur_lbl = key_map[cur_key]
+    cur_lbl = color_display_name(cur_key, lc)
 
     parent_dl = imgui.get_window_draw_list()
     p0 = imgui.get_cursor_screen_pos()
@@ -875,7 +1041,8 @@ def color_picker_combo(
         pop_dl = imgui.get_window_draw_list()
         row_h = max(22.0, imgui.get_text_line_height() + 6.0)
         sw = 13.0
-        for key, lbl in COLOR_KEYS:
+        for key, _lbl_zh in COLOR_KEYS:
+            lbl = color_display_name(key, lc)
             rp = imgui.get_cursor_screen_pos()
             is_sel = key == cur_key
             if imgui.selectable(f"     {lbl}##{widget_id}_{key}", is_sel, 0, ImVec2(0.0, row_h))[0]:

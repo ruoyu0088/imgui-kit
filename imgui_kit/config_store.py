@@ -82,6 +82,64 @@ def _expand_dir(raw: str | Path) -> Path:
     return Path(os.path.expandvars(str(raw))).expanduser().resolve()
 
 
+_CONFIG_STORE_I18N: dict[str, dict[str, str]] = {
+    "zh": {
+        "direct": "仓库直编",
+        "override": "已合并",
+        "local_only": "仅本地",
+        "default": "仓库默认",
+        "missing": "未创建",
+        "reset_direct": "当前处于仓库直编模式，无需还原",
+        "reset_no_repo": "仓库中不存在默认模板 {rel}",
+        "reset_already": "{rel} 当前已在使用仓库默认配置",
+        "reset_err": "删除本地覆盖失败: {exc}",
+        "reset_ok": "已还原 {rel} 为仓库默认配置",
+        "sync_direct": "当前已直接编辑仓库配置，无需同步",
+        "sync_no_local": "本地覆盖目录中不存在 {rel}",
+        "sync_err": "同步到仓库失败: {exc}",
+        "sync_ok": "已将 {rel} 同步回仓库默认目录",
+    },
+    "en": {
+        "direct": "Direct Repo",
+        "override": "Merged",
+        "local_only": "Local Only",
+        "default": "Repo Default",
+        "missing": "Missing",
+        "reset_direct": "Direct repo mode is active; no reset needed",
+        "reset_no_repo": "Default template not found in repo: {rel}",
+        "reset_already": "{rel} is already using the repo default",
+        "reset_err": "Failed to delete local override: {exc}",
+        "reset_ok": "Reset {rel} to repo default",
+        "sync_direct": "Already editing repo config directly; no sync needed",
+        "sync_no_local": "Local override not found: {rel}",
+        "sync_err": "Failed to sync to repo: {exc}",
+        "sync_ok": "Synced {rel} back to repo default directory",
+    },
+    "ja": {
+        "direct": "リポジトリ直接編集",
+        "override": "マージ済",
+        "local_only": "ローカルのみ",
+        "default": "リポジトリ既定",
+        "missing": "未作成",
+        "reset_direct": "リポジトリ直接編集モードのためリセット不要です",
+        "reset_no_repo": "リポジトリに既定テンプレートが見つかりません: {rel}",
+        "reset_already": "{rel} はすでにリポジトリ既定設定を使用しています",
+        "reset_err": "ローカル上書きの削除に失敗しました: {exc}",
+        "reset_ok": "{rel} をリポジトリ既定設定にリセットしました",
+        "sync_direct": "すでにリポジトリ設定を直接編集しているため同期不要です",
+        "sync_no_local": "ローカル上書きディレクトリに {rel} が存在しません",
+        "sync_err": "リポジトリへの同期に失敗しました: {exc}",
+        "sync_ok": "{rel} をリポジトリ既定ディレクトリへ同期しました",
+    },
+}
+
+
+def _cs_tr(lang: str | None = None) -> dict[str, str]:
+    from .widgets.base import current_lang
+
+    return _CONFIG_STORE_I18N.get(current_lang(lang), _CONFIG_STORE_I18N["zh"])
+
+
 class LayeredConfigStore:
     """Two-layer configuration path resolver with Copy-on-Write override semantics."""
 
@@ -210,15 +268,9 @@ class LayeredConfigStore:
             return "default"
         return "missing"
 
-    def source_label(self, rel_path: str | Path) -> str:
-        labels = {
-            "direct": "仓库直编",
-            "override": "已合并",
-            "local_only": "仅本地",
-            "default": "仓库默认",
-            "missing": "未创建",
-        }
-        return labels[self.source_kind(rel_path)]
+    def source_label(self, rel_path: str | Path, *, lang: str | None = None) -> str:
+        tr = _cs_tr(lang)
+        return tr[self.source_kind(rel_path)]
 
     def list_toml_files(
         self,
@@ -245,38 +297,40 @@ class LayeredConfigStore:
 
         return sorted(merged.items(), key=lambda kv: kv[0].lower())
 
-    def reset_to_default(self, rel_path: str | Path) -> tuple[bool, str]:
+    def reset_to_default(self, rel_path: str | Path, *, lang: str | None = None) -> tuple[bool, str]:
         """Delete the local override file so reading falls back to ``repo_dir``."""
+        tr = _cs_tr(lang)
         rel = self._norm_rel(rel_path)
         if self.is_direct_repo_mode:
-            return False, "当前处于仓库直编模式，无需还原"
+            return False, tr["reset_direct"]
         u = self.user_dir / rel
         r = self.repo_dir / rel
         if not r.exists():
-            return False, f"仓库中不存在默认模板 {rel.as_posix()}"
+            return False, tr["reset_no_repo"].format(rel=rel.as_posix())
         if not u.exists():
-            return False, f"{rel.as_posix()} 当前已在使用仓库默认配置"
+            return False, tr["reset_already"].format(rel=rel.as_posix())
         try:
             u.unlink()
         except OSError as exc:
-            return False, f"删除本地覆盖失败: {exc}"
-        return True, f"已还原 {rel.as_posix()} 为仓库默认配置"
+            return False, tr["reset_err"].format(exc=exc)
+        return True, tr["reset_ok"].format(rel=rel.as_posix())
 
-    def sync_to_repo(self, rel_path: str | Path) -> tuple[bool, str]:
+    def sync_to_repo(self, rel_path: str | Path, *, lang: str | None = None) -> tuple[bool, str]:
         """Copy the local override file back into ``repo_dir``."""
+        tr = _cs_tr(lang)
         rel = self._norm_rel(rel_path)
         if self.is_direct_repo_mode:
-            return False, "当前已直接编辑仓库配置，无需同步"
+            return False, tr["sync_direct"]
         u = self.user_dir / rel
         if not u.exists():
-            return False, f"本地覆盖目录中不存在 {rel.as_posix()}"
+            return False, tr["sync_no_local"].format(rel=rel.as_posix())
         r = self.repo_dir / rel
         try:
             r.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(u, r)
         except OSError as exc:
-            return False, f"同步到仓库失败: {exc}"
-        return True, f"已将 {rel.as_posix()} 同步回仓库默认目录"
+            return False, tr["sync_err"].format(exc=exc)
+        return True, tr["sync_ok"].format(rel=rel.as_posix())
 
     def display_user_dir(self) -> str:
         """Human-readable label for the active user config directory."""

@@ -462,7 +462,8 @@ class TomlEditorPanel:
     def render(self, theme: ThemePalette | None = None, *, lang: str | None = None) -> None:
         """Render the split-pane TOML editor filling the available content region."""
         th = current_theme(theme)
-        tr = _TOML_I18N.get(current_lang(lang), _TOML_I18N["zh"])
+        lc = current_lang(lang)
+        tr = _TOML_I18N.get(lc, _TOML_I18N["zh"])
         store = self.config_store
         cur_rel = self._current_rel_name
         io = imgui.get_io()
@@ -501,7 +502,7 @@ class TomlEditorPanel:
                 imgui.same_line(0.0, 10.0)
                 imgui.begin_disabled(not can_reset)
                 if imgui.small_button(f"{tr['reset_local']}##{self.id}_rst"):
-                    ok, msg = store.reset_to_default(cur_rel)
+                    ok, msg = store.reset_to_default(cur_rel, lang=lc)
                     if ok:
                         self.refresh_file_list()
                         self.select_file(store.repo_path(cur_rel))
