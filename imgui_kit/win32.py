@@ -541,11 +541,19 @@ def minimize_window(hwnd: int) -> None:
 
 
 def hide_window(hwnd: int) -> None:
-    """Hide the Win32 window ``hwnd`` (removes it from screen and taskbar)."""
+    """Hide the Win32 window ``hwnd`` (removes it from screen and taskbar).
+
+    Synthesizes ``WM_KILLFOCUS`` before ``SW_HIDE`` so GLFW flushes its internal
+    ``window->keys[]`` table — preventing held keys (e.g. Enter/Esc that triggered
+    the hide) from getting stuck at ``GLFW_PRESS`` and turning the next press into
+    ``GLFW_REPEAT`` (which Dear ImGui ignores).
+    """
     if not _IS_WIN or not hwnd:
         return
     try:
-        ctypes.windll.user32.ShowWindow(wintypes.HWND(hwnd), _SW_HIDE)
+        u32 = ctypes.windll.user32
+        u32.SendMessageW(wintypes.HWND(hwnd), 0x0008, 0, 0)  # WM_KILLFOCUS
+        u32.ShowWindow(wintypes.HWND(hwnd), _SW_HIDE)
     except Exception:
         pass
 
