@@ -5,6 +5,7 @@ __version__ = "1.4.0"
 from .app import DesktopApp
 from .command_bus import (
     CommandBusServer,
+    MAX_MANIFEST_ARG_CHOICES,
     PendingExternalCommand,
     RegisteredApp,
     RegisteredCommand,
@@ -13,6 +14,8 @@ from .command_bus import (
     discover_registered_apps,
     invoke_registered_command,
     parse_cold_start_command,
+    query_registered_command_choices,
+    serialize_arg_choice,
     serialize_command_item,
 )
 from .config_store import (
@@ -83,6 +86,7 @@ from .widgets import (
     CollapsibleCard,
     ColorPickerButton,
     Column,
+    CommandArgChoice,
     CommandContext,
     CommandItem,
     CommandPalette,
@@ -213,6 +217,7 @@ __all__ = [
     "__version__",
     "DesktopApp",
     "CommandBusServer",
+    "MAX_MANIFEST_ARG_CHOICES",
     "PendingExternalCommand",
     "RegisteredApp",
     "RegisteredCommand",
@@ -221,6 +226,8 @@ __all__ = [
     "discover_registered_apps",
     "invoke_registered_command",
     "parse_cold_start_command",
+    "query_registered_command_choices",
+    "serialize_arg_choice",
     "serialize_command_item",
     "DEFAULT_LOCAL_DIR_NAME",
     "LayeredConfigStore",
@@ -320,6 +327,7 @@ __all__ = [
     "Card",
     "CollapsibleCard",
     "CodeEditor",
+    "CommandArgChoice",
     "CommandContext",
     "CommandItem",
     "CommandPalette",

@@ -21,9 +21,16 @@ import time
 from typing import Any, Callable
 
 from .widgets.base import resolve_text
-from .widgets.command_palette import CommandContext, CommandItem, CommandPalette, invoke_command
+from .widgets.command_palette import (
+    CommandArgChoice,
+    CommandContext,
+    CommandItem,
+    CommandPalette,
+    invoke_command,
+)
 
 SCHEMA_VERSION = 1
+MAX_MANIFEST_ARG_CHOICES = 200
 
 ENV_REGISTRY_DIR = "IMGUI_KIT_REGISTRY_DIR"
 ENV_PENDING_CMD = "IMGUI_KIT_PENDING_CMD"
@@ -110,8 +117,51 @@ def _is_pid_alive(pid: int) -> bool:
         return False
 
 
-def serialize_command_item(item: CommandItem) -> dict[str, Any]:
+def serialize_arg_choice(choice: CommandArgChoice) -> dict[str, str]:
+    """Serialize a ``CommandArgChoice`` into a JSON-safe dictionary."""
+    return {
+        "value": str(choice.value),
+        "title": str(choice.title),
+        "subtitle": str(choice.subtitle or ""),
+        "keywords": str(choice.keywords or ""),
+        "badge": str(choice.badge or ""),
+    }
+
+
+def _parse_arg_choices(raw_choices: Any) -> tuple[CommandArgChoice, ...]:
+    if not isinstance(raw_choices, list):
+        return ()
+    out: list[CommandArgChoice] = []
+    for entry in raw_choices:
+        if not isinstance(entry, dict):
+            continue
+        val = entry.get("value")
+        if val is None:
+            continue
+        val_s = str(val)
+        title_raw = entry.get("title")
+        title_s = val_s if title_raw is None else str(title_raw)
+        out.append(
+            CommandArgChoice(
+                value=val_s,
+                title=title_s,
+                subtitle=str(entry.get("subtitle", "") or ""),
+                keywords=str(entry.get("keywords", "") or ""),
+                badge=str(entry.get("badge", "") or ""),
+            )
+        )
+    return tuple(out)
+
+
+def serialize_command_item(
+    item: CommandItem,
+    *,
+    max_choices: int = MAX_MANIFEST_ARG_CHOICES,
+) -> dict[str, Any]:
     """Serialize a ``CommandItem`` into a JSON-safe registry dictionary."""
+    raw_choices = getattr(item, "arg_choices", ()) or ()
+    cap = max(0, int(max_choices))
+    serialized_choices = [serialize_arg_choice(c) for c in list(raw_choices)[:cap]]
     return {
         "id": str(item.id),
         "title": resolve_text(item.title),
@@ -121,6 +171,9 @@ def serialize_command_item(item: CommandItem) -> dict[str, Any]:
         "ask_args": bool(item.ask_args),
         "args_hint": str(item.args_hint or ""),
         "accepts_args": bool(item.accepts_args),
+        "args_source": str(getattr(item, "args_source", "") or ""),
+        "arg_choices": serialized_choices,
+        "allow_custom_args": bool(getattr(item, "allow_custom_args", True)),
     }
 
 
@@ -358,6 +411,23 @@ class CommandBusServer:
             count += 1
         return count
 
+    def _query_choices_now(
+        self,
+        command_id: str,
+        query: str,
+        limit: int,
+    ) -> tuple[bool, str, list[dict[str, str]]]:
+        item = self.palette.find_command(command_id)
+        if item is None or not getattr(item, "expose_external", True):
+            return False, f"Command not found: {command_id}", []
+        provider = getattr(item, "arg_choices_provider", None)
+        try:
+            raw = provider(query) if callable(provider) else (getattr(item, "arg_choices", ()) or ())
+            choices = [serialize_arg_choice(c) for c in list(raw or ())[: max(0, int(limit))]]
+            return True, "", choices
+        except Exception as exc:
+            return False, f"Choices provider for '{command_id}' failed: {exc}", []
+
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
             raw = await asyncio.wait_for(reader.readline(), timeout=2.0)
@@ -380,6 +450,25 @@ class CommandBusServer:
             command_id = str(req.get("command_id", "")).strip()
             if not command_id:
                 await self._write_resp(writer, False, "Missing command_id")
+                return
+
+            op = str(req.get("op", "execute") or "execute").strip().lower()
+            if op == "choices":
+                query = str(req.get("query", "") or "")
+                try:
+                    limit = int(req.get("limit", 100))
+                except (TypeError, ValueError):
+                    limit = 100
+                limit = max(0, limit)
+                ok, msg, choices = self._query_choices_now(command_id, query, limit)
+                payload: dict[str, Any] = {"ok": bool(ok), "choices": choices}
+                if msg:
+                    payload["message"] = msg
+                await self._write_json(writer, payload)
+                return
+
+            if op != "execute":
+                await self._write_resp(writer, False, f"Unsupported op: {op}")
                 return
 
             src = "internal" if req.get("source") == "internal" else "external"
@@ -413,10 +502,14 @@ class CommandBusServer:
                 pass
 
     @staticmethod
-    async def _write_resp(writer: asyncio.StreamWriter, ok: bool, message: str) -> None:
-        line = (json.dumps({"ok": bool(ok), "message": str(message)}, ensure_ascii=False) + "\n").encode("utf-8")
+    async def _write_json(writer: asyncio.StreamWriter, payload: dict[str, Any]) -> None:
+        line = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
         writer.write(line)
         await writer.drain()
+
+    @classmethod
+    async def _write_resp(cls, writer: asyncio.StreamWriter, ok: bool, message: str) -> None:
+        await cls._write_json(writer, {"ok": bool(ok), "message": str(message)})
 
 
 # ---------------------------------------------------------------------------
@@ -434,6 +527,9 @@ class RegisteredCommand:
     ask_args: bool = False
     args_hint: str = ""
     accepts_args: bool = True
+    args_source: str = ""
+    arg_choices: tuple[CommandArgChoice, ...] = ()
+    allow_custom_args: bool = True
 
 
 @dataclass
@@ -503,6 +599,9 @@ def discover_registered_apps(
                         ask_args=bool(c.get("ask_args", False)),
                         args_hint=str(c.get("args_hint", "")),
                         accepts_args=bool(c.get("accepts_args", True)),
+                        args_source=str(c.get("args_source", "") or ""),
+                        arg_choices=_parse_arg_choices(c.get("arg_choices")),
+                        allow_custom_args=bool(c.get("allow_custom_args", True)),
                     )
                 )
 
@@ -604,3 +703,61 @@ def invoke_registered_command(
         return True, f"Launched {app.app_name} (cold start: {cmd_id})"
     except OSError as exc:
         return False, f"Failed to launch {app.app_name}: {exc}"
+
+
+def query_registered_command_choices(
+    app: RegisteredApp,
+    command_id: str,
+    *,
+    query: str = "",
+    limit: int = 100,
+    timeout: float = 1.0,
+) -> tuple[bool, list[CommandArgChoice]]:
+    """Query live argument choices via TCP IPC ``op='choices'``, falling back to manifest ``arg_choices``.
+
+    Returns ``(is_live, choices)`` where ``is_live`` is ``True`` if the response came from
+    the running app's IPC server and ``False`` when falling back to offline manifest cache.
+    """
+    cmd_id = str(command_id or "").strip()
+    if not cmd_id:
+        return False, []
+    eff_limit = max(0, int(limit))
+    cmd_meta = app.find_command(cmd_id)
+    fallback = list(cmd_meta.arg_choices[:eff_limit]) if cmd_meta is not None else []
+
+    if app.ipc_port > 0:
+        payload = (
+            json.dumps(
+                {
+                    "op": "choices",
+                    "token": app.ipc_token,
+                    "command_id": cmd_id,
+                    "query": str(query or ""),
+                    "limit": eff_limit,
+                },
+                ensure_ascii=False,
+            )
+            + "\n"
+        ).encode("utf-8")
+        try:
+            with socket.create_connection(
+                (app.ipc_host or "127.0.0.1", int(app.ipc_port)),
+                timeout=float(timeout),
+            ) as sock:
+                sock.settimeout(float(timeout))
+                sock.sendall(payload)
+                buf = bytearray()
+                while b"\n" not in buf:
+                    chunk = sock.recv(8192)
+                    if not chunk:
+                        break
+                    buf.extend(chunk)
+                if buf:
+                    resp = json.loads(buf.split(b"\n", 1)[0].decode("utf-8"))
+                    if isinstance(resp, dict) and resp.get("ok"):
+                        live = list(_parse_arg_choices(resp.get("choices")))[:eff_limit]
+                        return True, live
+        except (OSError, ValueError, json.JSONDecodeError):
+            pass
+
+    return False, fallback

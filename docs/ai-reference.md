@@ -36,8 +36,9 @@ from imgui_kit import (
     __version__,
     # Shell & infra
     DesktopApp, AppSettings, default_settings_path,
-    CommandBusServer, PendingExternalCommand, RegisteredApp, RegisteredCommand,
+    CommandBusServer, MAX_MANIFEST_ARG_CHOICES, PendingExternalCommand, RegisteredApp, RegisteredCommand,
     command_registry_dir, discover_registered_apps, invoke_registered_command,
+    query_registered_command_choices, serialize_arg_choice, serialize_command_item,
     parse_cold_start_command, default_launch_argv,
     LayeredConfigStore, deep_merge_dicts, merge_table_list, read_toml_dict,
     SingleInstanceGuard, SystemTrayIcon, activate_existing_instance,
@@ -72,7 +73,7 @@ from imgui_kit import (
     ICON_KEYS, COLOR_KEYS, resolve_semantic_color,
     draw_vector_icon, draw_gear_icon, draw_pin_icon, icon_picker_combo, color_picker_combo,
     ToastManager, FormGrid, DataForm, FieldSpec, SearchInput, ColorPickerButton,
-    CommandContext, CommandItem, CommandPalette, invoke_command, TreeNode, TreeView, Sparkline, MetricCard,
+    CommandArgChoice, CommandContext, CommandItem, CommandPalette, invoke_command, TreeNode, TreeView, Sparkline, MetricCard,
     # Low-level helpers
     render_content, resolve_text, resolve_bool,
     current_theme, current_lang, current_fonts, current_dialogs,
@@ -462,9 +463,15 @@ df = DataForm(id, data: dict | dataclass, *,
 ### 6.13 `CommandPalette` (`Ctrl+K`), Command Bus & Fuzzy Pinyin Matcher
 ```python
 CommandContext(source: "internal"|"external" = "internal", caller: str = "", args: str = "", cold_start: bool = False)
+CommandArgChoice(value: str, title: str, subtitle: str = "", keywords: str = "", badge: str = "")
 CommandItem(id: str, title: TextOrFn, action: Callable[[], None] | Callable[[CommandContext], None],
             category: TextOrFn = "", shortcut: str = "", keywords: str = "",
-            expose_external: bool = True, ask_args: bool = False, args_hint: str = "", accepts_args: bool = True)
+            expose_external: bool = True, ask_args: bool = False, args_hint: str = "", accepts_args: bool = True,
+            args_source: str = "", arg_choices: Sequence[CommandArgChoice] = (),
+            arg_choices_provider: Callable[[str], Sequence[CommandArgChoice]] | None = None,
+            allow_custom_args: bool = True)
+# args_source: "" (free text), "clipboard" / "clipboard:text" (launcher clipboard history),
+#              "static" (manifest arg_choices), "dynamic" (live IPC op="choices", offline fallback to arg_choices)
 # Helper: invoke_command(item, ctx) — supports both 0-arg and (CommandContext) actions
 
 pal = CommandPalette(id="##command_palette", commands=(), *,
@@ -476,7 +483,9 @@ pal = CommandPalette(id="##command_palette", commands=(), *,
 # External launcher client API (e.g. KeyDeck Launcher):
 apps = discover_registered_apps(registry_dir=None, *, check_online=True)  # -> list[RegisteredApp]
 ok, msg = invoke_registered_command(app, command_id, *, args="", caller="external", focus=True, timeout=1.5)
-# Hot IPC when online (restores & focuses window, runs on UI thread); cold-start fallback via launch_argv + --ik-cmd / IMGUI_KIT_PENDING_* env vars
+is_live, choices = query_registered_command_choices(app, command_id, *, query="", limit=100, timeout=1.0)
+# Hot IPC when online (op="execute" restores & focuses window; op="choices" queries live arg_choices_provider);
+# offline fallback launches via launch_argv + --ik-cmd / IMGUI_KIT_PENDING_* or returns cached manifest arg_choices (<= 200 items)
 
 # Standalone matcher (0..100, >= MIN_SCORE=30 is a match; pypinyin optional, degrades gracefully):
 score = fuzzy_pinyin_score(query: str, text: str) -> int

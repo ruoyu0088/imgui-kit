@@ -30,6 +30,17 @@ class CommandContext:
     cold_start: bool = False
 
 
+@dataclass(frozen=True)
+class CommandArgChoice:
+    """Single argument candidate offered by a command for external launchers (e.g. KeyDeck ``/``)."""
+
+    value: str
+    title: str
+    subtitle: str = ""
+    keywords: str = ""
+    badge: str = ""
+
+
 @dataclass
 class CommandItem:
     """Single executable entry displayed inside a ``CommandPalette`` and optionally exposed over IPC."""
@@ -44,6 +55,10 @@ class CommandItem:
     ask_args: bool = False
     args_hint: str = ""
     accepts_args: bool = True
+    args_source: str = ""
+    arg_choices: Sequence[CommandArgChoice] = ()
+    arg_choices_provider: Callable[[str], Sequence[CommandArgChoice]] | None = None
+    allow_custom_args: bool = True
 
 
 def invoke_command(item: CommandItem, ctx: CommandContext | None = None) -> Any:
