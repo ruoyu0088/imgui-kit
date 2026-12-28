@@ -20,86 +20,42 @@ except ImportError:  # pragma: no cover - Python 3.10 fallback
 from imgui_bundle import ImVec2, imgui
 
 from ..config_store import LayeredConfigStore
+from ..i18n import t
 from ..theme import ThemePalette, accent_button, u32, with_alpha
 from .base import current_lang, current_theme
 from .code_editor import CodeEditor
 from .helpers import open_in_explorer, trim_label
 from .modal import MessageDialog
 
-_TOML_I18N: dict[str, dict[str, str]] = {
-    "zh": {
-        "files_hdr": "配置文件",
-        "refresh": "刷新",
-        "default_sec": "配置",
-        "save_btn": "校验并保存 (Ctrl+S)",
-        "reload_btn": "从磁盘重载",
-        "open_ext_btn": "外部打开",
-        "valid": "✓ TOML 语法有效",
-        "empty": "未找到 .toml 文件",
-        "saved_ok": "已保存 {name}",
-        "saved_err": "保存失败: {err}",
-        "reloaded": "已从磁盘重新加载 {name}",
-        "syntax_err": "TOML 语法错误: {err}",
-        "layer_local": "本地增量 Alt+1",
-        "layer_repo": "仓库默认 Alt+2",
-        "reset_local": "清除本地增量",
-        "open_local_dir": "打开本地目录",
-        "legend_default": "默认",
-        "legend_override": "+本地",
-        "legend_local": "仅本地",
-        "confirm_repo_title": "确认修改仓库默认配置",
-        "confirm_repo_btn": "确认保存到仓库",
-        "cancel": "取消",
-    },
-    "en": {
-        "files_hdr": "Config Files",
-        "refresh": "Refresh",
-        "default_sec": "Config",
-        "save_btn": "Validate & Save (Ctrl+S)",
-        "reload_btn": "Reload from Disk",
-        "open_ext_btn": "Open Externally",
-        "valid": "✓ Valid TOML",
-        "empty": "No .toml files found",
-        "saved_ok": "Saved {name}",
-        "saved_err": "Save failed: {err}",
-        "reloaded": "Reloaded {name} from disk",
-        "syntax_err": "TOML syntax error: {err}",
-        "layer_local": "Local Override Alt+1",
-        "layer_repo": "Repo Default Alt+2",
-        "reset_local": "Reset to Default",
-        "open_local_dir": "Open Local Dir",
-        "legend_default": "Default",
-        "legend_override": "+Local",
-        "legend_local": "Local",
-        "confirm_repo_title": "Confirm Repo Default Save",
-        "confirm_repo_btn": "Save to Repo",
-        "cancel": "Cancel",
-    },
-    "ja": {
-        "files_hdr": "設定ファイル",
-        "refresh": "更新",
-        "default_sec": "設定",
-        "save_btn": "検証して保存 (Ctrl+S)",
-        "reload_btn": "ディスクから再読込",
-        "open_ext_btn": "外部で開く",
-        "valid": "✓ TOML 構文有効",
-        "empty": ".toml ファイルが見つかりません",
-        "saved_ok": "{name} を保存しました",
-        "saved_err": "保存に失敗しました: {err}",
-        "reloaded": "{name} を再読み込みしました",
-        "syntax_err": "TOML 構文エラー: {err}",
-        "layer_local": "ローカル差分 Alt+1",
-        "layer_repo": "既定値 Alt+2",
-        "reset_local": "ローカル差分を削除",
-        "open_local_dir": "ローカルを開く",
-        "legend_default": "既定",
-        "legend_override": "+差分",
-        "legend_local": "ローカル",
-        "confirm_repo_title": "既定設定の上書き確認",
-        "confirm_repo_btn": "既定に保存",
-        "cancel": "キャンセル",
-    },
+_TOML_KEY_MAP: dict[str, str] = {
+    "files_hdr": "toml.files_hdr",
+    "refresh": "common.refresh",
+    "default_sec": "toml.default_sec",
+    "save_btn": "toml.save_btn",
+    "reload_btn": "toml.reload_btn",
+    "open_ext_btn": "toml.open_ext_btn",
+    "valid": "toml.valid",
+    "empty": "toml.empty",
+    "saved_ok": "toml.saved_ok",
+    "saved_err": "toml.saved_err",
+    "reloaded": "toml.reloaded",
+    "syntax_err": "toml.syntax_err",
+    "layer_local": "toml.layer_local",
+    "layer_repo": "toml.layer_repo",
+    "reset_local": "toml.reset_local",
+    "open_local_dir": "toml.open_local_dir",
+    "legend_default": "toml.legend_default",
+    "legend_override": "toml.legend_override",
+    "legend_local": "toml.legend_local",
+    "confirm_repo_title": "toml.confirm_repo_title",
+    "confirm_repo_btn": "toml.confirm_repo_btn",
+    "cancel": "common.cancel",
 }
+
+
+def _toml_tr(lang: str | None = None) -> dict[str, str]:
+    lc = current_lang(lang)
+    return {k: t(full_k, lc) for k, full_k in _TOML_KEY_MAP.items()}
 
 
 @dataclass
@@ -248,7 +204,7 @@ class TomlEditorPanel:
         if isinstance(self.file_groups, Mapping) and rel in self.file_groups:
             sec, tag, desc = self.file_groups[rel]
             return TomlFileEntry(path=p, rel_name=rel, section=sec, short_tag=tag, desc=desc)
-        tr = _TOML_I18N.get(current_lang(), _TOML_I18N["zh"])
+        tr = _toml_tr()
         sec = rel.rsplit("/", 1)[0] if "/" in rel else tr["default_sec"]
         return TomlFileEntry(path=p, rel_name=rel, section=sec, short_tag="", desc=rel)
 
@@ -375,7 +331,7 @@ class TomlEditorPanel:
     def _commit_save(self, body: str) -> bool:
         if self._current_path is None:
             return False
-        tr = _TOML_I18N.get(current_lang(), _TOML_I18N["zh"])
+        tr = _toml_tr()
         if self.on_saved is not None and self._on_saved_accepts_text():
             res = self.on_saved(self._current_path, body)
             if isinstance(res, tuple) and len(res) == 2:
@@ -411,7 +367,7 @@ class TomlEditorPanel:
         """Validate and save the active TOML file (confirming before writing to ``repo_dir``)."""
         if self._current_path is None:
             return False
-        tr = _TOML_I18N.get(current_lang(), _TOML_I18N["zh"])
+        tr = _toml_tr()
         body = self.editor.text if text is None else text
         if not self.check_syntax(body):
             self._notify(tr["syntax_err"].format(err=self._syntax_error), "err")
@@ -463,7 +419,7 @@ class TomlEditorPanel:
         """Render the split-pane TOML editor filling the available content region."""
         th = current_theme(theme)
         lc = current_lang(lang)
-        tr = _TOML_I18N.get(lc, _TOML_I18N["zh"])
+        tr = _toml_tr(lc)
         store = self.config_store
         cur_rel = self._current_rel_name
         io = imgui.get_io()

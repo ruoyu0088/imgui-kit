@@ -11,6 +11,7 @@ from typing import Any
 
 from imgui_bundle import ImVec2, imgui
 
+from ..i18n import t
 from ..signals import Signal
 from ..theme import ThemePalette, accent_button, danger_button, success_button, u32, with_alpha
 from .base import TextOrFn, current_dialogs, current_lang, current_theme, resolve_text
@@ -20,93 +21,9 @@ from .stepped_slider import SteppedSlider
 _MIN_SPEED = 0.5
 _MAX_SPEED = 2.0
 
-_AUDIO_I18N: dict[str, dict[str, str]] = {
-    "zh": {
-        "empty": "暂无音频",
-        "play": "播放",
-        "pause": "暂停",
-        "resume": "继续",
-        "play_all": "播放全部",
-        "play_sel": "播放选区",
-        "stop": "停止",
-        "seek_back": "后退 {s:g}s",
-        "seek_fwd": "前进 {s:g}s",
-        "speed_tip": "变速不变调 (0.5x ~ 2.0x)\n左键/右键点击重置为 1.0x",
-        "rec_start": "开始录音",
-        "rec_stop": "停止录音",
-        "save_wav": "保存 WAV",
-        "save_sel_wav": "保存选区 WAV",
-        "save_mp3": "保存 MP3",
-        "save_sel_mp3": "保存选区 MP3",
-        "fit": "全部(1x)",
-        "clear_sel": "清除选区",
-        "hint": "单击定位 | 左键拖选 | 滚轮缩放 | 右键平移",
-        "sel_range": "已选",
-        "fine_tune": "精确选区时间微调（键盘步进）",
-        "sel_start": "选区起点 (秒)",
-        "sel_end": "选区终点 (秒)",
-        "dlg_wav": "保存音频为 WAV",
-        "dlg_mp3": "保存音频为 MP3",
-    },
-    "en": {
-        "empty": "No audio loaded",
-        "play": "Play",
-        "pause": "Pause",
-        "resume": "Resume",
-        "play_all": "Play All",
-        "play_sel": "Play Selection",
-        "stop": "Stop",
-        "seek_back": "Back {s:g}s",
-        "seek_fwd": "Forward {s:g}s",
-        "speed_tip": "Pitch-preserving speed (0.5x ~ 2.0x)\nClick to reset to 1.0x",
-        "rec_start": "Record",
-        "rec_stop": "Stop Rec",
-        "save_wav": "Save WAV",
-        "save_sel_wav": "Save Selection WAV",
-        "save_mp3": "Save MP3",
-        "save_sel_mp3": "Save Selection MP3",
-        "fit": "Fit (1x)",
-        "clear_sel": "Clear Selection",
-        "hint": "Click: Seek | Left drag: Select | Wheel: Zoom | Right drag: Pan",
-        "sel_range": "Selected",
-        "fine_tune": "Fine-Tune Selection (Keyboard)",
-        "sel_start": "Start (s)",
-        "sel_end": "End (s)",
-        "dlg_wav": "Save Audio as WAV",
-        "dlg_mp3": "Save Audio as MP3",
-    },
-    "ja": {
-        "empty": "音声なし",
-        "play": "再生",
-        "pause": "一時停止",
-        "resume": "再開",
-        "play_all": "全体再生",
-        "play_sel": "選択範囲再生",
-        "stop": "停止",
-        "seek_back": "{s:g}秒戻る",
-        "seek_fwd": "{s:g}秒進む",
-        "speed_tip": "音程維持の再生速度 (0.5x ~ 2.0x)\nクリックで 1.0x にリセット",
-        "rec_start": "録音開始",
-        "rec_stop": "録音停止",
-        "save_wav": "WAV 保存",
-        "save_sel_wav": "選択 WAV 保存",
-        "save_mp3": "MP3 保存",
-        "save_sel_mp3": "選択 MP3 保存",
-        "fit": "全体(1x)",
-        "clear_sel": "選択解除",
-        "hint": "クリック: 移動 | 左ドラッグ: 選択 | ホイール: 拡大 | 右ドラッグ: 移動",
-        "sel_range": "選択中",
-        "fine_tune": "選択範囲の微調整（キーボード）",
-        "sel_start": "開始 (秒)",
-        "sel_end": "終了 (秒)",
-        "dlg_wav": "WAV として保存",
-        "dlg_mp3": "MP3 として保存",
-    },
-}
-
 
 def _tr(lang: str, key: str) -> str:
-    return _AUDIO_I18N.get(lang, _AUDIO_I18N["en"]).get(key, _AUDIO_I18N["en"][key])
+    return t(f"audio.{key}", lang)
 
 
 def _clamp_speed(rate: float) -> float:

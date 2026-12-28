@@ -45,6 +45,7 @@ from imgui_kit import (
     set_toolwindow_style, get_active_monitor_work_rect, force_focus_window, set_window_ime_enabled,
     FontManager, FontEntry, discover_system_fonts,
     ImGuiFileDialog, NativeFileDialogManager, FileDialogMode, FileDialogKind, GLTexture,
+    t, register_translations, get_locale_dict, list_locales,
     MIN_SCORE, match_score, fuzzy_pinyin_score,
     run_screenshot_test, save_rgba_png,
     # Signals
@@ -638,3 +639,4 @@ if __name__ == "__main__":
   - 2K SVG preview (`set_svg`, `set_file`, `save_svg`, `save_png`) with white/checkerboard BG toggle, `repair_svg_xml`, and collapsible source (`resvg_py` lazy).
 - **`DataGrid(..., show_csv_actions=True)`** + `.export_csv()` / `.save_csv(path)`.
 - **Helpers**: `inline_label_row`, `rows_to_csv`, `save_rows_csv`, `load_image_rgb`, `grab_clipboard_rgb`, `copy_image_to_clipboard(arr, *, bg_color=(255, 255, 255)) -> bool`, `repair_svg_xml`.
+- **Centralized i18n**: `t(key, lang=None, **kwargs)` (backed by `imgui_kit/locales/{zh,en,ja}.py`), `register_translations(lang, mapping)`, `get_locale_dict(lang=None)`, `list_locales()`.

@@ -27,6 +27,7 @@ from typing import Any, Callable, Literal
 from imgui_bundle import ImVec2, imgui
 
 from .theme import ThemePalette, accent_button, danger_button, u32, with_alpha
+from .i18n import t
 from .widgets.base import current_lang, current_theme
 from .widgets.helpers import center_next_modal, tooltip
 
@@ -35,143 +36,56 @@ FileDialogKind = Literal["open_file", "save_file", "select_folder", "open_path"]
 
 _IS_WIN = sys.platform == "win32"
 
-_I18N: dict[str, dict[str, str]] = {
-    "zh": {
-        "back": "后退",
-        "forward": "前进",
-        "up": "上级目录",
-        "refresh": "刷新 (F5)",
-        "edit_path": "编辑路径 (Ctrl+L)",
-        "search_hint": "过滤文件名...",
-        "new_folder": "新建文件夹",
-        "new_folder_hint": "输入文件夹名称...",
-        "create": "创建",
-        "show_hidden": "显示隐藏文件",
-        "quick_access": "常用位置",
-        "bookmarks": "书签",
-        "drives": "驱动器",
-        "places_home": "用户目录",
-        "places_desktop": "桌面",
-        "places_downloads": "下载",
-        "places_documents": "文档",
-        "col_name": "名称",
-        "col_modified": "修改时间",
-        "col_size": "大小",
-        "filename": "文件名:",
-        "path_label": "路径:",
-        "folder_label": "文件夹:",
-        "filter_label": "类型:",
-        "open": "打开",
-        "save": "保存",
-        "select_file": "选择文件",
-        "select_folder": "选择文件夹",
-        "select_items": "选择 ({n} 项)",
-        "cancel": "取消",
-        "empty_dir": "此文件夹为空",
-        "no_matches": "没有匹配的文件",
-        "items_count": "{n} 项",
-        "selected_count": "已选 {n} 项",
-        "overwrite_title": "确认覆盖",
-        "overwrite_msg": "文件 \"{name}\" 已存在，是否覆盖？",
-        "overwrite_yes": "覆盖",
-        "err_invalid_path": "路径不存在或无法访问: {path}",
-        "err_permission": "没有权限访问此目录: {path}",
-        "err_mkdir": "创建文件夹失败: {err}",
-        "err_empty_name": "请输入有效的文件名",
-        "err_not_found": "目标不存在: {name}",
-        "all_files": "所有文件 (*.*)",
-    },
-    "en": {
-        "back": "Back",
-        "forward": "Forward",
-        "up": "Parent Folder",
-        "refresh": "Refresh (F5)",
-        "edit_path": "Edit Path (Ctrl+L)",
-        "search_hint": "Filter by name...",
-        "new_folder": "New Folder",
-        "new_folder_hint": "Folder name...",
-        "create": "Create",
-        "show_hidden": "Show Hidden",
-        "quick_access": "Quick Access",
-        "bookmarks": "Bookmarks",
-        "drives": "Drives",
-        "places_home": "Home",
-        "places_desktop": "Desktop",
-        "places_downloads": "Downloads",
-        "places_documents": "Documents",
-        "col_name": "Name",
-        "col_modified": "Modified",
-        "col_size": "Size",
-        "filename": "File name:",
-        "path_label": "Path:",
-        "folder_label": "Folder:",
-        "filter_label": "Type:",
-        "open": "Open",
-        "save": "Save",
-        "select_file": "Select File",
-        "select_folder": "Select Folder",
-        "select_items": "Select ({n} items)",
-        "cancel": "Cancel",
-        "empty_dir": "This folder is empty",
-        "no_matches": "No matching files",
-        "items_count": "{n} items",
-        "selected_count": "{n} selected",
-        "overwrite_title": "Confirm Overwrite",
-        "overwrite_msg": "File \"{name}\" already exists. Overwrite it?",
-        "overwrite_yes": "Overwrite",
-        "err_invalid_path": "Path does not exist or is inaccessible: {path}",
-        "err_permission": "Permission denied: {path}",
-        "err_mkdir": "Failed to create folder: {err}",
-        "err_empty_name": "Please enter a valid file name",
-        "err_not_found": "Target does not exist: {name}",
-        "all_files": "All Files (*.*)",
-    },
-    "ja": {
-        "back": "戻る",
-        "forward": "進む",
-        "up": "上のフォルダー",
-        "refresh": "更新 (F5)",
-        "edit_path": "パスを編集 (Ctrl+L)",
-        "search_hint": "名前で絞り込み...",
-        "new_folder": "新しいフォルダー",
-        "new_folder_hint": "フォルダー名...",
-        "create": "作成",
-        "show_hidden": "隠しファイルを表示",
-        "quick_access": "クイックアクセス",
-        "bookmarks": "ブックマーク",
-        "drives": "ドライブ",
-        "places_home": "ホーム",
-        "places_desktop": "デスクトップ",
-        "places_downloads": "ダウンロード",
-        "places_documents": "ドキュメント",
-        "col_name": "名前",
-        "col_modified": "更新日時",
-        "col_size": "サイズ",
-        "filename": "ファイル名:",
-        "path_label": "パス:",
-        "folder_label": "フォルダー:",
-        "filter_label": "種類:",
-        "open": "開く",
-        "save": "保存",
-        "select_file": "ファイルを選択",
-        "select_folder": "フォルダーを選択",
-        "select_items": "選択 ({n} 件)",
-        "cancel": "キャンセル",
-        "empty_dir": "このフォルダーは空です",
-        "no_matches": "一致するファイルがありません",
-        "items_count": "{n} 項目",
-        "selected_count": "{n} 件選択中",
-        "overwrite_title": "上書き確認",
-        "overwrite_msg": "ファイル \"{name}\" は既に存在します。上書きしますか？",
-        "overwrite_yes": "上書き",
-        "err_invalid_path": "パスが存在しないかアクセスできません: {path}",
-        "err_permission": "アクセス権限がありません: {path}",
-        "err_mkdir": "フォルダーの作成に失敗しました: {err}",
-        "err_empty_name": "有効なファイル名を入力してください",
-        "err_not_found": "対象が存在しません: {name}",
-        "all_files": "すべてのファイル (*.*)",
-    },
+_DLG_KEY_MAP: dict[str, str] = {
+    "back": "common.back",
+    "forward": "dialogs.forward",
+    "up": "dialogs.up",
+    "refresh": "dialogs.refresh_f5",
+    "edit_path": "dialogs.edit_path",
+    "search_hint": "dialogs.search_hint",
+    "new_folder": "dialogs.new_folder",
+    "new_folder_hint": "dialogs.new_folder_hint",
+    "create": "dialogs.create",
+    "show_hidden": "dialogs.show_hidden",
+    "quick_access": "dialogs.quick_access",
+    "bookmarks": "dialogs.bookmarks",
+    "drives": "dialogs.drives",
+    "places_home": "dialogs.places_home",
+    "places_desktop": "dialogs.places_desktop",
+    "places_downloads": "dialogs.places_downloads",
+    "places_documents": "dialogs.places_documents",
+    "col_name": "dialogs.col_name",
+    "col_modified": "dialogs.col_modified",
+    "col_size": "dialogs.col_size",
+    "filename": "dialogs.filename",
+    "path_label": "dialogs.path_label",
+    "folder_label": "dialogs.folder_label",
+    "filter_label": "dialogs.filter_label",
+    "open": "common.open",
+    "save": "common.save",
+    "select_file": "common.select_file",
+    "select_folder": "common.select_folder",
+    "select_items": "dialogs.select_items",
+    "cancel": "common.cancel",
+    "empty_dir": "dialogs.empty_dir",
+    "no_matches": "dialogs.no_matches",
+    "items_count": "dialogs.items_count",
+    "selected_count": "dialogs.selected_count",
+    "overwrite_title": "dialogs.overwrite_title",
+    "overwrite_msg": "dialogs.overwrite_msg",
+    "overwrite_yes": "dialogs.overwrite_yes",
+    "err_invalid_path": "dialogs.err_invalid_path",
+    "err_permission": "dialogs.err_permission",
+    "err_mkdir": "dialogs.err_mkdir",
+    "err_empty_name": "dialogs.err_empty_name",
+    "err_not_found": "dialogs.err_not_found",
+    "all_files": "dialogs.all_files",
 }
+
+
+def _dlg_tr(lang: str | None = None) -> dict[str, str]:
+    lc = current_lang(lang)
+    return {k: t(full_k, lc) for k, full_k in _DLG_KEY_MAP.items()}
 
 
 # ---------------------------------------------------------------------------
@@ -597,7 +511,7 @@ def _trigger_windows_quick_access_refresh(ttl_sec: float = 60.0) -> None:
 
 def list_quick_places(lang: str = "zh", *, include_windows_quick_access: bool = True) -> list[tuple[str, str, str]]:
     """Return ``(icon_kind, label, path)`` for standard user directories (+ Windows Quick Access)."""
-    tr = _I18N.get(lang, _I18N["zh"])
+    tr = _dlg_tr(lang)
     home = os.path.expanduser("~")
     out: list[tuple[str, str, str]] = []
     seen: set[str] = set()
@@ -864,7 +778,7 @@ class ImGuiFileDialog:
         multiselect: bool,
     ) -> None:
         lang = current_lang()
-        tr = _I18N.get(lang, _I18N["zh"])
+        tr = _dlg_tr(lang)
         self._kind = kind
         self._title = str(title or tr["select_file"])
         self._multiselect = bool(multiselect) if kind in ("open_file", "open_path") else False
@@ -989,7 +903,7 @@ class ImGuiFileDialog:
     def _navigate_to(self, directory: str, *, push_history: bool = True) -> bool:
         target = os.path.normpath(os.path.abspath(os.path.expanduser(directory)))
         if not os.path.isdir(target):
-            tr = _I18N.get(current_lang(), _I18N["zh"])
+            tr = _dlg_tr()
             self._status_error = tr["err_invalid_path"].format(path=directory)
             return False
 
@@ -1151,7 +1065,7 @@ class ImGuiFileDialog:
 
     def confirm(self, *, force_overwrite: bool = False) -> bool:
         """Validate and confirm the current selection. Returns ``True`` if dialog completed."""
-        tr = _I18N.get(current_lang(), _I18N["zh"])
+        tr = _dlg_tr()
         self._status_error = ""
         sel = self._selected_entries()
 
@@ -1236,7 +1150,7 @@ class ImGuiFileDialog:
 
     def create_folder(self, name: str) -> bool:
         """Create a subfolder inside ``current_dir`` and refresh."""
-        tr = _I18N.get(current_lang(), _I18N["zh"])
+        tr = _dlg_tr()
         clean = name.strip()
         if not clean or any(sep in clean for sep in ("/", "\\")):
             self._status_error = tr["err_empty_name"]
@@ -1326,7 +1240,7 @@ class ImGuiFileDialog:
 
         theme = current_theme()
         lang = current_lang()
-        tr = _I18N.get(lang, _I18N["zh"])
+        tr = _dlg_tr(lang)
         if lang != self._cached_places_lang or _WIN_QA_GEN != self._cached_qa_gen:
             self._cached_places = list_quick_places(lang)
             self._cached_places_lang = lang

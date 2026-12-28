@@ -8,77 +8,20 @@ from typing import Any, Callable
 from imgui_bundle import ImVec2, imgui
 
 from ..gl_texture import GLTexture
+from ..i18n import t
 from ..testing import save_rgba_png
 from ..theme import ThemePalette, accent_button, u32, with_alpha
 from .base import TextOrFn, current_dialogs, current_lang, current_theme, resolve_text
 from .helpers import center_next_modal, copy_image_to_clipboard, load_image_rgb, tooltip
 
-_I18N: dict[str, dict[str, str]] = {
-    "zh": {
-        "placeholder": "暂无图像",
-        "title": "图像大图查看",
-        "zoom_out": "缩小",
-        "zoom_in": "放大",
-        "fit": "适应",
-        "popout": "大图弹窗",
-        "popout_tip": "弹出大尺寸窗口，方便缩放、平移与精确查看",
-        "close": "关闭大图",
-        "hint": "滚轮缩放 | 右键/中键拖动平移",
-        "mode_single": "结果",
-        "mode_side": "并排对比",
-        "mode_swipe": "卷帘对比",
-        "save_png": "保存 PNG",
-        "save_title": "保存图像为 PNG",
-        "copy_img": "复制图像",
-        "copied": "已复制",
-        "before": "原图",
-        "after": "结果",
-    },
-    "en": {
-        "placeholder": "No image",
-        "title": "Image Viewer",
-        "zoom_out": "Zoom Out",
-        "zoom_in": "Zoom In",
-        "fit": "Fit",
-        "popout": "Pop Out",
-        "popout_tip": "Open a large viewport modal for detailed inspection",
-        "close": "Close",
-        "hint": "Wheel: Zoom | Right/Middle drag: Pan",
-        "mode_single": "Result",
-        "mode_side": "Side-by-Side",
-        "mode_swipe": "Split Swipe",
-        "save_png": "Save PNG",
-        "save_title": "Save Image as PNG",
-        "copy_img": "Copy Image",
-        "copied": "Copied",
-        "before": "Before",
-        "after": "After",
-    },
-    "ja": {
-        "placeholder": "画像なし",
-        "title": "画像拡大ビューア",
-        "zoom_out": "縮小",
-        "zoom_in": "拡大",
-        "fit": "フィット",
-        "popout": "拡大ポップアップ",
-        "popout_tip": "大きなウィンドウでズーム・パン表示します",
-        "close": "閉じる",
-        "hint": "ホイール: ズーム | 右/中ドラッグ: 移動",
-        "mode_single": "結果",
-        "mode_side": "並べて比較",
-        "mode_swipe": "スワイプ比較",
-        "save_png": "PNG 保存",
-        "save_title": "PNG 画像として保存",
-        "copy_img": "画像をコピー",
-        "copied": "コピー済",
-        "before": "元画像",
-        "after": "結果",
-    },
+_IMG_KEY_MAP: dict[str, str] = {
+    "close": "image.close_popout",
+    "copied": "common.copied",
 }
 
 
 def _tr(lang: str, key: str) -> str:
-    return _I18N.get(lang, _I18N["en"]).get(key, _I18N["en"][key])
+    return t(_IMG_KEY_MAP.get(key, f"image.{key}"), lang)
 
 
 def _ensure_rgba(arr: Any) -> Any:

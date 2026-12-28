@@ -7,17 +7,20 @@ from typing import Any, Callable, Generic, Literal, Sequence, TypeVar
 
 from imgui_bundle import ImVec2, imgui
 
+from ..i18n import t
 from ..signals import Signal
 from ..theme import ThemePalette
 from .base import TextOrFn, current_lang, current_theme, resolve_text
 
 T = TypeVar("T")
 
-_TABLE_I18N: dict[str, dict[str, str]] = {
-    "zh": {"search": "搜索...", "empty": "暂无数据", "clear": "清空"},
-    "en": {"search": "Search...", "empty": "No items", "clear": "Clear"},
-    "ja": {"search": "検索...", "empty": "データなし", "clear": "クリア"},
-}
+
+def _table_tr(lang: str) -> dict[str, str]:
+    return {
+        "search": t("common.search", lang),
+        "empty": t("table.empty", lang),
+        "clear": t("common.clear", lang),
+    }
 
 
 @dataclass
@@ -205,7 +208,7 @@ class DataTable(Generic[T]):
         """Render the optional search bar and virtualized, sortable, optionally editable table."""
         th = current_theme(theme)
         lc = current_lang(lang)
-        tr = _TABLE_I18N.get(lc, _TABLE_I18N["zh"])
+        tr = _table_tr(lc)
 
         table_h = float(height)
         if self.searchable:

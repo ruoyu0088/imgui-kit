@@ -14,244 +14,47 @@ from typing import Callable
 
 from imgui_bundle import ImVec2, ImVec4, imgui
 
+from ..i18n import t
 from ..theme import ThemePalette, u32, with_alpha
 from .base import current_lang
 
 IconDrawFn = Callable[[imgui.ImDrawList, float, float, int], None]
 GlyphDrawFn = Callable[[imgui.ImDrawList, float, float, float, int], None]
 
-ICON_KEYS: tuple[tuple[str, str], ...] = (
+_ICON_ORDER: tuple[str, ...] = (
     # Core 20 launcher/category icons (order preserved for backwards compatibility)
-    ("folder", "文件夹"),
-    ("config", "配置 / 滑块"),
-    ("dev", "开发 / 终端"),
-    ("code", "代码 / 括号"),
-    ("tools", "工具 / 闪电"),
-    ("device", "硬件 / 屏幕"),
-    ("win_settings", "系统设置"),
-    ("commander", "窗口命令"),
-    ("calc", "计算器"),
-    ("app", "应用程序"),
-    ("note", "笔记 / 文档"),
-    ("star", "收藏 / 星标"),
-    ("link", "链接 / 网址"),
-    ("mail", "邮箱 / 消息"),
-    ("key", "密钥 / 账号"),
-    ("cloud", "云端 / 网络"),
-    ("server", "服务器 / SSH"),
-    ("chat", "对话 / 模板"),
-    ("gear", "齿轮 / 设置"),
-    ("pin", "图钉 / 置顶"),
+    "folder", "config", "dev", "code", "tools", "device", "win_settings", "commander",
+    "calc", "app", "note", "star", "link", "mail", "key", "cloud", "server", "chat",
+    "gear", "pin",
     # Unified toolbar & editor vector icons
-    ("clock", "时钟 / 历史"),
-    ("layers", "图层 / 堆叠"),
-    ("refresh", "刷新 / 重载"),
-    ("sidebar", "侧边栏"),
-    ("console", "控制台"),
-    ("play", "播放 / 运行"),
-    ("stop", "停止"),
-    ("plus", "新增 / 加号"),
-    ("trash", "删除 / 回收站"),
-    ("copy", "复制"),
-    ("search", "搜索 / 放大镜"),
-    ("download", "下载 / 导出"),
-    ("back", "返回"),
-    ("undo", "撤销"),
-    ("redo", "重做"),
-    ("clear", "清空 / 关闭"),
-    ("cursor", "选择指针"),
-    ("rect", "矩形"),
-    ("ellipse", "椭圆"),
-    ("arrow", "箭头"),
-    ("pen", "画笔"),
-    ("mosaic", "马赛克"),
-    ("text", "文字"),
-    ("fullscreen", "全屏"),
-    ("multi", "多窗口"),
-    ("magic", "智能 / 魔棒"),
-    ("crosshair", "准星 / 截图"),
-    ("uia", "界面元素"),
-    ("edit_text", "编辑文本"),
-    ("merge_bbox", "框选合并"),
-    ("merge_v", "纵向拼接"),
-    ("merge_h", "横向拼接"),
-    ("merge_pack", "网格拼图"),
+    "clock", "layers", "refresh", "sidebar", "console", "play", "stop", "plus",
+    "trash", "copy", "search", "download", "back", "undo", "redo", "clear",
+    "cursor", "rect", "ellipse", "arrow", "pen", "mosaic", "text", "fullscreen",
+    "multi", "magic", "crosshair", "uia", "edit_text", "merge_bbox", "merge_v",
+    "merge_h", "merge_pack",
 )
 
-COLOR_KEYS: tuple[tuple[str, str], ...] = (
-    ("accent", "主题蓝"),
-    ("cyan", "青色"),
-    ("teal", "蓝绿"),
-    ("green", "绿色"),
-    ("lime", "青柠"),
-    ("amber", "琥珀黄"),
-    ("orange", "橙色"),
-    ("red", "红色"),
-    ("rose", "玫红"),
-    ("purple", "紫色"),
-    ("indigo", "靛蓝"),
-    ("slate", "灰蓝"),
+_COLOR_ORDER: tuple[str, ...] = (
+    "accent", "cyan", "teal", "green", "lime", "amber",
+    "orange", "red", "rose", "purple", "indigo", "slate",
 )
 
-_ICON_LABELS_I18N: dict[str, dict[str, str]] = {
-    "zh": dict(ICON_KEYS),
-    "en": {
-        "folder": "Folder",
-        "config": "Config / Sliders",
-        "dev": "Dev / Terminal",
-        "code": "Code / Brackets",
-        "tools": "Tools / Bolt",
-        "device": "Device / Monitor",
-        "win_settings": "System Settings",
-        "commander": "Window Command",
-        "calc": "Calculator",
-        "app": "Application",
-        "note": "Note / Document",
-        "star": "Favorite / Star",
-        "link": "Link / URL",
-        "mail": "Mail / Message",
-        "key": "Key / Account",
-        "cloud": "Cloud / Network",
-        "server": "Server / SSH",
-        "chat": "Chat / Template",
-        "gear": "Gear / Settings",
-        "pin": "Pin / Always on Top",
-        "clock": "Clock / History",
-        "layers": "Layers / Stack",
-        "refresh": "Refresh / Reload",
-        "sidebar": "Sidebar",
-        "console": "Console",
-        "play": "Play / Run",
-        "stop": "Stop",
-        "plus": "Add / Plus",
-        "trash": "Delete / Trash",
-        "copy": "Copy",
-        "search": "Search",
-        "download": "Download / Export",
-        "back": "Back",
-        "undo": "Undo",
-        "redo": "Redo",
-        "clear": "Clear / Close",
-        "cursor": "Select Cursor",
-        "rect": "Rectangle",
-        "ellipse": "Ellipse",
-        "arrow": "Arrow",
-        "pen": "Pen",
-        "mosaic": "Mosaic",
-        "text": "Text",
-        "fullscreen": "Fullscreen",
-        "multi": "Multi-Window",
-        "magic": "Magic / Auto",
-        "crosshair": "Crosshair / Capture",
-        "uia": "UI Element",
-        "edit_text": "Edit Text",
-        "merge_bbox": "Merge Bounds",
-        "merge_v": "Merge Vertical",
-        "merge_h": "Merge Horizontal",
-        "merge_pack": "Pack Grid",
-    },
-    "ja": {
-        "folder": "フォルダ",
-        "config": "設定 / スライダー",
-        "dev": "開発 / ターミナル",
-        "code": "コード",
-        "tools": "ツール / クイック",
-        "device": "デバイス / 画面",
-        "win_settings": "システム設定",
-        "commander": "ウィンドウ操作",
-        "calc": "電卓",
-        "app": "アプリ",
-        "note": "メモ / 文書",
-        "star": "お気に入り",
-        "link": "リンク / URL",
-        "mail": "メール",
-        "key": "鍵 / アカウント",
-        "cloud": "クラウド",
-        "server": "サーバー / SSH",
-        "chat": "チャット / テンプレート",
-        "gear": "歯車 / 設定",
-        "pin": "ピン留め",
-        "clock": "時計 / 履歴",
-        "layers": "レイヤー",
-        "refresh": "更新 / 再読込",
-        "sidebar": "サイドバー",
-        "console": "コンソール",
-        "play": "再生 / 実行",
-        "stop": "停止",
-        "plus": "追加",
-        "trash": "削除 / ゴミ箱",
-        "copy": "コピー",
-        "search": "検索",
-        "download": "ダウンロード",
-        "back": "戻る",
-        "undo": "元に戻す",
-        "redo": "やり直し",
-        "clear": "クリア / 閉じる",
-        "cursor": "選択カーソル",
-        "rect": "矩形",
-        "ellipse": "楕円",
-        "arrow": "矢印",
-        "pen": "ペン",
-        "mosaic": "モザイク",
-        "text": "テキスト",
-        "fullscreen": "全画面",
-        "multi": "複数ウィンドウ",
-        "magic": "自動 / マジック",
-        "crosshair": "照準 / キャプチャ",
-        "uia": "UI 要素",
-        "edit_text": "テキスト編集",
-        "merge_bbox": "範囲結合",
-        "merge_v": "縦に結合",
-        "merge_h": "横に結合",
-        "merge_pack": "グリッド配置",
-    },
-}
-
-_COLOR_LABELS_I18N: dict[str, dict[str, str]] = {
-    "zh": dict(COLOR_KEYS),
-    "en": {
-        "accent": "Accent Blue",
-        "cyan": "Cyan",
-        "teal": "Teal",
-        "green": "Green",
-        "lime": "Lime",
-        "amber": "Amber",
-        "orange": "Orange",
-        "red": "Red",
-        "rose": "Rose",
-        "purple": "Purple",
-        "indigo": "Indigo",
-        "slate": "Slate",
-    },
-    "ja": {
-        "accent": "アクセント青",
-        "cyan": "シアン",
-        "teal": "ティール",
-        "green": "グリーン",
-        "lime": "ライム",
-        "amber": "アンバー",
-        "orange": "オレンジ",
-        "red": "レッド",
-        "rose": "ローズ",
-        "purple": "パープル",
-        "indigo": "インディゴ",
-        "slate": "スレート",
-    },
-}
+ICON_KEYS: tuple[tuple[str, str], ...] = tuple((k, t(f"icon.{k}", "zh")) for k in _ICON_ORDER)
+COLOR_KEYS: tuple[tuple[str, str], ...] = tuple((k, t(f"color.{k}", "zh")) for k in _COLOR_ORDER)
 
 
 def icon_display_name(icon_key: str, lang: str | None = None) -> str:
     """Return the localized display label for ``icon_key`` in ``zh``, ``en``, or ``ja``."""
-    lc = current_lang(lang)
-    table = _ICON_LABELS_I18N.get(lc, _ICON_LABELS_I18N["en"])
-    return table.get(icon_key, _ICON_LABELS_I18N["zh"].get(icon_key, icon_key))
+    full_key = f"icon.{icon_key}"
+    res = t(full_key, lang)
+    return icon_key if res == full_key else res
 
 
 def color_display_name(color_key: str, lang: str | None = None) -> str:
     """Return the localized display label for ``color_key`` in ``zh``, ``en``, or ``ja``."""
-    lc = current_lang(lang)
-    table = _COLOR_LABELS_I18N.get(lc, _COLOR_LABELS_I18N["en"])
-    return table.get(color_key, _COLOR_LABELS_I18N["zh"].get(color_key, color_key))
+    full_key = f"color.{color_key}"
+    res = t(full_key, lang)
+    return color_key if res == full_key else res
 
 
 def resolve_semantic_color(theme: ThemePalette, color_key: str) -> imgui.ImVec4:

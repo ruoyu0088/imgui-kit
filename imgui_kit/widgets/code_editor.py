@@ -7,6 +7,7 @@ from typing import Callable
 
 from imgui_bundle import ImVec2, imgui, imgui_color_text_edit as cte
 
+from ..i18n import t
 from ..signals import Signal
 from ..theme import ThemePalette, accent_button
 from .base import current_fonts, current_lang, current_theme
@@ -36,11 +37,16 @@ _EXT_TO_LANG: dict[str, str] = {
     ".md": "Markdown",
 }
 
-_EDITOR_I18N: dict[str, dict[str, str]] = {
-    "zh": {"save": "保存", "undo": "撤销", "redo": "重做", "find": "查找", "copy": "复制", "ln": "行", "col": "列"},
-    "en": {"save": "Save", "undo": "Undo", "redo": "Redo", "find": "Find", "copy": "Copy", "ln": "Ln", "col": "Col"},
-    "ja": {"save": "保存", "undo": "元に戻す", "redo": "やり直し", "find": "検索", "copy": "コピー", "ln": "行", "col": "列"},
-}
+def _editor_tr(lang: str) -> dict[str, str]:
+    return {
+        "save": t("common.save", lang),
+        "undo": t("common.undo", lang),
+        "redo": t("common.redo", lang),
+        "find": t("common.find", lang),
+        "copy": t("common.copy", lang),
+        "ln": t("editor.ln", lang),
+        "col": t("editor.col", lang),
+    }
 
 
 class CodeEditor:
@@ -274,7 +280,7 @@ class CodeEditor:
         """Render the optional toolbar, syntax-highlighted editor surface, and current-line highlight."""
         th = current_theme(theme)
         lc = current_lang(lang)
-        tr = _EDITOR_I18N.get(lc, _EDITOR_I18N["zh"])
+        tr = _editor_tr(lc)
         self._sync_palette(th)
 
         start_y = imgui.get_cursor_pos_y()

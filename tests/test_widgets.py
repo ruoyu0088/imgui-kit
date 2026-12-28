@@ -414,6 +414,8 @@ class WidgetLogicTests(unittest.TestCase):
         aw.destroy()
 
     def test_trilingual_i18n_icons_fonts_and_config_store(self) -> None:
+        import ast
+        import re
         import tempfile
         from imgui_kit import (
             COLOR_KEYS,
@@ -421,36 +423,42 @@ class WidgetLogicTests(unittest.TestCase):
             ICON_KEYS,
             LayeredConfigStore,
             color_display_name,
+            get_locale_dict,
             icon_display_name,
+            list_locales,
+            register_translations,
+            t,
         )
-        from imgui_kit.config_store import _CONFIG_STORE_I18N
-        from imgui_kit.fonts import _FONT_I18N
-        from imgui_kit.widgets.icons import _COLOR_LABELS_I18N, _ICON_LABELS_I18N
+        from imgui_kit.locales import en as en_loc, ja as ja_loc, zh as zh_loc
+
+        # Centralized locale parity: zh == en == ja across all keys
+        self.assertEqual(set(zh_loc.TRANSLATIONS), set(en_loc.TRANSLATIONS))
+        self.assertEqual(set(zh_loc.TRANSLATIONS), set(ja_loc.TRANSLATIONS))
+        self.assertIn("zh", list_locales())
+        self.assertIn("en", list_locales())
+        self.assertIn("ja", list_locales())
+        self.assertEqual(len(get_locale_dict("en")), len(en_loc.TRANSLATIONS))
 
         # Every ICON_KEYS / COLOR_KEYS entry has zh, en, ja translations
         for lang in ("zh", "en", "ja"):
             for k, _ in ICON_KEYS:
-                self.assertIn(k, _ICON_LABELS_I18N[lang])
+                self.assertIn(f"icon.{k}", get_locale_dict(lang))
                 self.assertTrue(icon_display_name(k, lang))
             for k, _ in COLOR_KEYS:
-                self.assertIn(k, _COLOR_LABELS_I18N[lang])
+                self.assertIn(f"color.{k}", get_locale_dict(lang))
                 self.assertTrue(color_display_name(k, lang))
         self.assertEqual(icon_display_name("folder", "en"), "Folder")
         self.assertEqual(icon_display_name("folder", "ja"), "フォルダ")
         self.assertEqual(color_display_name("accent", "en"), "Accent Blue")
         self.assertEqual(color_display_name("accent", "ja"), "アクセント青")
 
-        # FontManager trilingual keys complete and default display name localized
-        self.assertEqual(set(_FONT_I18N["zh"].keys()), set(_FONT_I18N["en"].keys()))
-        self.assertEqual(set(_FONT_I18N["zh"].keys()), set(_FONT_I18N["ja"].keys()))
+        # FontManager default display name localized
         fm = FontManager()
         self.assertEqual(fm._font_display_name("", lang="zh"), "系统默认")
         self.assertEqual(fm._font_display_name("", lang="en"), "System Default")
         self.assertEqual(fm._font_display_name("", lang="ja"), "システム既定")
 
-        # LayeredConfigStore trilingual keys complete and messages localized
-        self.assertEqual(set(_CONFIG_STORE_I18N["zh"].keys()), set(_CONFIG_STORE_I18N["en"].keys()))
-        self.assertEqual(set(_CONFIG_STORE_I18N["zh"].keys()), set(_CONFIG_STORE_I18N["ja"].keys()))
+        # LayeredConfigStore messages localized
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"
             user = Path(tmp) / "user"
@@ -466,6 +474,34 @@ class WidgetLogicTests(unittest.TestCase):
             ok_ja, msg_ja = store.sync_to_repo("a.toml", lang="ja")
             self.assertFalse(ok_ja)
             self.assertIn("存在しません", msg_ja)
+
+        # Custom runtime translation registration (and fallback to en for missing keys)
+        register_translations("ko", {"common.ok": "확인"})
+        self.assertEqual(t("common.ok", "ko"), "확인")
+        self.assertEqual(t("common.cancel", "ko"), "Cancel")
+
+        # Architectural guard: zero non-docstring CJK string literals outside imgui_kit/locales/ and demo.py
+        pkg_root = Path(__file__).resolve().parents[1] / "imgui_kit"
+        offenders: list[tuple[str, int, str]] = []
+        for f in sorted(pkg_root.rglob("*.py")):
+            if f.name == "demo.py" or "locales" in f.parts:
+                continue
+            tree = ast.parse(f.read_text(encoding="utf-8"), filename=str(f))
+            doc_nodes = set()
+            for n in ast.walk(tree):
+                if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                    if (
+                        n.body
+                        and isinstance(n.body[0], ast.Expr)
+                        and isinstance(n.body[0].value, ast.Constant)
+                        and isinstance(n.body[0].value.value, str)
+                    ):
+                        doc_nodes.add(id(n.body[0].value))
+            for n in ast.walk(tree):
+                if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in doc_nodes:
+                    if re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", n.value):
+                        offenders.append((str(f.relative_to(pkg_root)), n.lineno, n.value))
+        self.assertEqual(offenders, [], f"Found hardcoded CJK strings outside locales/: {offenders}")
 
 
 if __name__ == "__main__":

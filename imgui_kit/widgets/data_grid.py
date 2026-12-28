@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Callable
 
 from ..signals import Signal
+from ..i18n import t
 from ..theme import ThemePalette
 from .base import TextOrFn, current_dialogs, current_lang
 from .helpers import copy_text, rows_to_csv, save_rows_csv
@@ -885,9 +886,9 @@ class DataGrid:
 
         if self._show_csv_actions and self._adapter.row_count() > 0:
             lc = current_lang(lang)
-            lbl_copy = {"zh": "复制 CSV", "en": "Copy CSV", "ja": "CSV をコピー"}.get(lc, "Copy CSV")
-            lbl_save = {"zh": "保存 CSV", "en": "Save CSV", "ja": "CSV を保存"}.get(lc, "Save CSV")
-            dlg_title = {"zh": "保存表格为 CSV", "en": "Save Table as CSV", "ja": "テーブルを CSV で保存"}.get(lc, "Save CSV")
+            lbl_copy = t("grid.copy_csv", lc)
+            lbl_save = t("grid.save_csv", lc)
+            dlg_title = t("grid.save_csv_title", lc)
             imgui.push_id(f"csv_{self.id}")
             if imgui.small_button(lbl_copy):
                 copy_text(self.export_csv())

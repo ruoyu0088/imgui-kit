@@ -9,62 +9,15 @@ from typing import Any
 
 from imgui_bundle import ImVec2, imgui
 
+from ..i18n import t
 from ..theme import ThemePalette, success_button
 from .base import TextOrFn, current_dialogs, current_lang, current_theme, resolve_text
 from .helpers import copy_text
 from .image_canvas import InteractiveImageCanvas
 
-_SVG_I18N: dict[str, dict[str, str]] = {
-    "zh": {
-        "placeholder": "暂无有效 SVG 矢量预览",
-        "title": "大图查看 SVG",
-        "save_svg": "保存 SVG",
-        "save_png": "导出高清 PNG",
-        "copy_src": "复制源码",
-        "bg_white": "底色: 白底",
-        "bg_check": "底色: 透明格",
-        "view_src": "查看 SVG 矢量源码",
-        "hint": "滚轮缩放 | 左键平移 | 大图查看",
-        "dlg_svg": "保存 SVG 矢量图",
-        "dlg_png": "导出 2048px 高清 PNG",
-        "blank_warn": "SVG 画布为空白（未检测到可见图形）",
-        "no_resvg": "缺少 resvg-py，请安装: pip install resvg-py",
-    },
-    "en": {
-        "placeholder": "No SVG preview",
-        "title": "SVG Viewer",
-        "save_svg": "Save SVG",
-        "save_png": "Export HD PNG",
-        "copy_src": "Copy Source",
-        "bg_white": "BG: White",
-        "bg_check": "BG: Checker",
-        "view_src": "View SVG Source",
-        "hint": "Wheel: Zoom | Left drag: Pan | Pop Out",
-        "dlg_svg": "Save SVG Vector",
-        "dlg_png": "Export 2048px HD PNG",
-        "blank_warn": "SVG canvas is blank (no visible shapes)",
-        "no_resvg": "resvg-py not installed (pip install resvg-py)",
-    },
-    "ja": {
-        "placeholder": "SVG プレビューなし",
-        "title": "SVG ビューア",
-        "save_svg": "SVG 保存",
-        "save_png": "高解像度 PNG 出力",
-        "copy_src": "ソースコピー",
-        "bg_white": "背景: 白",
-        "bg_check": "背景: 市松",
-        "view_src": "SVG ソースを表示",
-        "hint": "ホイール: ズーム | 左ドラッグ: 移動",
-        "dlg_svg": "SVG を保存",
-        "dlg_png": "2048px PNG を出力",
-        "blank_warn": "SVG キャンバスが空白です",
-        "no_resvg": "resvg-py が未インストールです (pip install resvg-py)",
-    },
-}
-
 
 def _tr(lang: str, key: str) -> str:
-    return _SVG_I18N.get(lang, _SVG_I18N["en"]).get(key, _SVG_I18N["en"][key])
+    return t(f"svg.{key}", lang)
 
 
 def repair_svg_xml(svg_str: str) -> str:

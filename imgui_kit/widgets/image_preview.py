@@ -5,14 +5,9 @@ from __future__ import annotations
 from imgui_bundle import ImVec2, imgui
 
 from ..gl_texture import GLTexture
+from ..i18n import t
 from ..theme import ThemePalette, u32
 from .base import TextOrFn, current_lang, current_theme, resolve_text
-
-_IMG_I18N: dict[str, str] = {
-    "zh": "暂无预览图像",
-    "en": "No preview image",
-    "ja": "プレビュー画像なし",
-}
 
 
 class ImagePreview:
@@ -111,7 +106,7 @@ class ImagePreview:
                     ImVec2(ix + dw, iy + dh),
                 )
             else:
-                msg = resolve_text(self.placeholder) if self.placeholder else _IMG_I18N.get(lc, _IMG_I18N["zh"])
+                msg = resolve_text(self.placeholder) if self.placeholder else t("image.preview_empty", lc)
                 tsz = imgui.calc_text_size(msg)
                 tx = p0.x + max(0.0, (avail.x - tsz.x) * 0.5)
                 ty = p0.y + max(0.0, (avail.y - tsz.y) * 0.5)

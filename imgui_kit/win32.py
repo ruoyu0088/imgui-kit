@@ -1545,7 +1545,9 @@ class SystemTrayIcon:
             if not hmenu:
                 return
 
-            show_lbl, exit_lbl = ("显示窗口", "退出")
+            from .i18n import t
+
+            show_lbl, exit_lbl = (t("common.show_window"), t("common.exit"))
             if self._labels_provider is not None:
                 try:
                     show_lbl, exit_lbl = self._labels_provider()

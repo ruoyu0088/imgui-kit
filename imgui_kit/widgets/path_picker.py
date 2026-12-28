@@ -7,17 +7,22 @@ from typing import Callable, Literal
 
 from imgui_bundle import ImVec2, imgui
 
+from ..i18n import t
 from ..signals import Signal
 from .base import BoolOrFn, TextOrFn, current_dialogs, current_lang, resolve_bool, resolve_text
 from .helpers import open_in_explorer, tooltip
 
 PathMode = Literal["file", "folder", "save"]
 
-_PATH_I18N: dict[str, dict[str, str]] = {
-    "zh": {"browse": "浏览...", "open": "打开目录", "title_file": "选择文件", "title_folder": "选择文件夹", "title_save": "保存文件"},
-    "en": {"browse": "Browse...", "open": "Open", "title_file": "Select File", "title_folder": "Select Folder", "title_save": "Save File"},
-    "ja": {"browse": "参照...", "open": "開く", "title_file": "ファイルを選択", "title_folder": "フォルダーを選択", "title_save": "ファイルを保存"},
-}
+
+def _path_tr(lang: str) -> dict[str, str]:
+    return {
+        "browse": t("common.browse", lang),
+        "open": t("path.open_dir", lang),
+        "title_file": t("common.select_file", lang),
+        "title_folder": t("common.select_folder", lang),
+        "title_save": t("common.save_file", lang),
+    }
 
 
 class PathPicker:
@@ -96,7 +101,7 @@ class PathPicker:
     def render(self, *, width: float = 0.0, lang: str | None = None) -> bool:
         """Render the path input field, native Browse button, and optional Open button."""
         lc = current_lang(lang)
-        tr = _PATH_I18N.get(lc, _PATH_I18N["zh"])
+        tr = _path_tr(lc)
         st = imgui.get_style()
         pad_x = st.frame_padding.x * 2.0
         sp_x = st.item_spacing.x

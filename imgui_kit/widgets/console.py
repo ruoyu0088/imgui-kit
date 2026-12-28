@@ -9,6 +9,7 @@ from typing import Callable, Literal
 
 from imgui_bundle import ImVec2, imgui
 
+from ..i18n import t
 from ..signals import Signal
 from ..theme import ThemePalette
 from .base import TextOrFn, current_fonts, current_lang, current_theme, resolve_text
@@ -16,11 +17,15 @@ from .helpers import copy_text
 
 LogLevel = Literal["info", "cmd", "ok", "warn", "err", "muted"]
 
-_CONSOLE_I18N: dict[str, dict[str, str]] = {
-    "zh": {"auto_scroll": "自动滚动", "copy": "复制", "clear": "清空", "filter": "过滤日志...", "select": "可选文本"},
-    "en": {"auto_scroll": "Auto-scroll", "copy": "Copy", "clear": "Clear", "filter": "Filter logs...", "select": "Select Text"},
-    "ja": {"auto_scroll": "自動スクロール", "copy": "コピー", "clear": "クリア", "filter": "ログを絞り込み...", "select": "テキスト選択"},
-}
+
+def _console_tr(lang: str) -> dict[str, str]:
+    return {
+        "auto_scroll": t("console.auto_scroll", lang),
+        "copy": t("common.copy", lang),
+        "clear": t("common.clear", lang),
+        "filter": t("console.filter", lang),
+        "select": t("console.select", lang),
+    }
 
 
 @dataclass(slots=True)
@@ -117,7 +122,7 @@ class LogConsole:
         """Render the optional toolbar and selectable or color-coded virtualized log view."""
         th = current_theme(theme)
         lc = current_lang(lang)
-        tr = _CONSOLE_I18N.get(lc, _CONSOLE_I18N["zh"])
+        tr = _console_tr(lc)
         no_scroll = imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse
         cflags = imgui.ChildFlags_.borders if bordered else imgui.ChildFlags_.none
 

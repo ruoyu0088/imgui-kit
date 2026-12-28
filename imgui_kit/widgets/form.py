@@ -6,16 +6,11 @@ from typing import Callable
 
 from imgui_bundle import ImVec2, imgui
 
+from ..i18n import t
 from ..signals import Signal
 from ..theme import ThemePalette, u32
 from .base import BoolOrFn, Renderable, TextOrFn, current_lang, current_theme, render_content, resolve_bool, resolve_text
 from .helpers import copy_text, tooltip as _tooltip
-
-_FORM_I18N: dict[str, dict[str, str]] = {
-    "zh": {"search": "搜索...", "copy": "复制", "copied": "点击复制"},
-    "en": {"search": "Search...", "copy": "Copy", "copied": "Click to copy"},
-    "ja": {"search": "検索...", "copy": "コピー", "copied": "クリックしてコピー"},
-}
 
 
 class FormGrid:
@@ -95,7 +90,7 @@ class FormGrid:
         if not self._opened:
             return False
         th = current_theme()
-        tr = _FORM_I18N.get(current_lang(lang), _FORM_I18N["zh"])
+        lc = current_lang(lang)
         val_txt = resolve_text(value)
         copied = False
         imgui.table_next_row()
@@ -107,7 +102,7 @@ class FormGrid:
         else:
             imgui.text_unformatted(val_txt)
         if copyable and val_txt:
-            _tooltip(tr["copied"])
+            _tooltip(t("form.click_to_copy", lc))
             if imgui.is_item_clicked():
                 copy_text(val_txt)
                 copied = True
@@ -158,7 +153,7 @@ class SearchInput:
     def render(self, *, width: float = -1.0, theme: ThemePalette | None = None, lang: str | None = None) -> bool:
         """Render the search box with magnifying-glass icon and auto clear button."""
         th = current_theme(theme)
-        tr = _FORM_I18N.get(current_lang(lang), _FORM_I18N["zh"])
+        lc = current_lang(lang)
         frame_h = imgui.get_frame_height()
         clear_w = frame_h if self._value else 0.0
         sp_x = imgui.get_style().item_spacing.x
@@ -170,7 +165,7 @@ class SearchInput:
         inp_w = max(80.0, avail - (clear_w + sp_x if clear_w > 0.0 else 0.0))
 
         p0 = imgui.get_cursor_screen_pos()
-        hint_txt = resolve_text(self.hint) if self.hint else tr["search"]
+        hint_txt = resolve_text(self.hint) if self.hint else t("common.search", lc)
         # Leave small left padding for magnifying glass icon
         imgui.push_style_var(imgui.StyleVar_.frame_padding, ImVec2(24.0, imgui.get_style().frame_padding.y))
         imgui.set_next_item_width(inp_w)

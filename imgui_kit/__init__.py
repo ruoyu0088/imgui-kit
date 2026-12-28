@@ -28,6 +28,7 @@ from .config_store import (
 from .dialogs import FileDialogKind, FileDialogMode, ImGuiFileDialog, NativeFileDialogManager
 from .fonts import FontEntry, FontManager, discover_system_fonts, discover_windows_fonts
 from .gl_texture import GLTexture
+from .i18n import get_locale_dict, list_locales, register_translations, t
 from .pinyin import MIN_SCORE, fuzzy_pinyin_score, match_score
 from .settings import AppSettings, default_settings_path
 from .signals import Signal, clear_ui_signal_queue, drain_ui_signals
@@ -246,6 +247,10 @@ __all__ = [
     "discover_system_fonts",
     "discover_windows_fonts",
     "GLTexture",
+    "t",
+    "register_translations",
+    "get_locale_dict",
+    "list_locales",
     "MIN_SCORE",
     "match_score",
     "fuzzy_pinyin_score",

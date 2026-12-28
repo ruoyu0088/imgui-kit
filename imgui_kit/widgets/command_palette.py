@@ -8,16 +8,11 @@ from typing import Any, Callable, Literal, Sequence
 
 from imgui_bundle import ImVec2, imgui
 
+from ..i18n import t
 from ..pinyin import MIN_SCORE, fuzzy_pinyin_score
 from ..signals import Signal
 from ..theme import ThemePalette, u32, with_alpha
 from .base import TextOrFn, current_lang, current_theme, resolve_text
-
-_PAL_I18N: dict[str, dict[str, str]] = {
-    "zh": {"hint": "输入命令关键词... (↑↓ 选择, Enter 执行, Esc 关闭)", "empty": "无匹配命令"},
-    "en": {"hint": "Type a command... (Up/Down select, Enter run, Esc close)", "empty": "No matching commands"},
-    "ja": {"hint": "コマンドを入力... (↑↓ 選択, Enter 実行, Esc 閉じる)", "empty": "一致するコマンドなし"},
-}
 
 
 @dataclass(frozen=True)
@@ -208,7 +203,7 @@ class CommandPalette:
             return
 
         th = current_theme(theme)
-        tr = _PAL_I18N.get(current_lang(lang), _PAL_I18N["zh"])
+        lc = current_lang(lang)
 
         if imgui.is_key_pressed(imgui.Key.escape, False):
             imgui.close_current_popup()
@@ -225,7 +220,7 @@ class CommandPalette:
         )
 
         imgui.set_next_item_width(-1.0)
-        _, new_q = imgui.input_text_with_hint(f"{self.id}_q", tr["hint"], self._query)
+        _, new_q = imgui.input_text_with_hint(f"{self.id}_q", t("palette.hint", lc), self._query)
         if new_q != self._query:
             self._query = new_q
             self._selected_idx = 0
@@ -247,7 +242,7 @@ class CommandPalette:
         list_h = min(self.max_height, max(row_h + 8.0, len(matches) * (row_h + 2.0) + 8.0))
         if imgui.begin_child(f"{self.id}_list", ImVec2(-1.0, list_h), imgui.ChildFlags_.none):
             if not matches:
-                imgui.text_colored(th.text_muted, tr["empty"])
+                imgui.text_colored(th.text_muted, t("palette.empty", lc))
             else:
                 dl = imgui.get_window_draw_list()
                 avail_w = imgui.get_content_region_avail().x

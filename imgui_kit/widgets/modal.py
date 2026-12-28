@@ -7,16 +7,19 @@ from typing import Callable, Sequence
 
 from imgui_bundle import ImVec2, imgui
 
+from ..i18n import t
 from ..signals import Signal
 from ..theme import ThemePalette, accent_button, danger_button
 from .base import Renderable, TextOrFn, current_lang, current_theme, render_content, resolve_text
 from .helpers import center_next_modal
 
-_MODAL_I18N: dict[str, dict[str, str]] = {
-    "zh": {"ok": "确定", "cancel": "取消", "close": "关闭"},
-    "en": {"ok": "OK", "cancel": "Cancel", "close": "Close"},
-    "ja": {"ok": "OK", "cancel": "キャンセル", "close": "閉じる"},
-}
+
+def _modal_tr(lang: str) -> dict[str, str]:
+    return {
+        "ok": t("common.ok", lang),
+        "cancel": t("common.cancel", lang),
+        "close": t("common.close", lang),
+    }
 
 
 class ModalDialog:
@@ -68,7 +71,7 @@ class ModalDialog:
         """Render the centered modal dialog, its content, and OK/Cancel footer buttons."""
         th = current_theme(theme)
         lc = current_lang(lang)
-        tr = _MODAL_I18N.get(lc, _MODAL_I18N["zh"])
+        tr = _modal_tr(lc)
         clean_id = self.id.lstrip("#") or "modal"
         popup_title = f"{resolve_text(self.title)}###{clean_id}"
 
@@ -324,7 +327,7 @@ class ShortcutDialog:
         """Render the grouped keyboard shortcuts modal when open."""
         th = current_theme(theme)
         lc = current_lang(lang)
-        tr = _MODAL_I18N.get(lc, _MODAL_I18N["zh"])
+        tr = _modal_tr(lc)
         clean_id = self.id.lstrip("#") or "shortcuts"
         popup_title = f"{resolve_text(self.title)}###{clean_id}"
 

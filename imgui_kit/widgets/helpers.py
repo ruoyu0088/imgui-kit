@@ -12,6 +12,7 @@ from typing import Any, Callable
 
 from imgui_bundle import imgui
 
+from ..i18n import t
 from ..theme import ThemePalette, list_themes, normalize_lang, theme_display_name, u32
 from .base import current_lang
 
@@ -120,13 +121,6 @@ def int_stepper(
     return changed, clamped
 
 
-_THEME_GROUP_TITLES: dict[str, tuple[str, str]] = {
-    "zh": ("暗色主题", "亮色主题"),
-    "en": ("Dark Themes", "Light Themes"),
-    "ja": ("ダークテーマ", "ライトテーマ"),
-}
-
-
 def render_theme_picker_popup(
     popup_id: str,
     current_theme: ThemePalette,
@@ -182,10 +176,9 @@ def render_theme_picker_popup(
                 on_select(t.name)
                 imgui.close_current_popup()
 
-    dark_title, light_title = _THEME_GROUP_TITLES.get(lang_code, _THEME_GROUP_TITLES["zh"])
-    _draw_group(dark_title, dark_themes)
+    _draw_group(t("theme.dark_group", lang_code), dark_themes)
     imgui.spacing()
-    _draw_group(light_title, light_themes)
+    _draw_group(t("theme.light_group", lang_code), light_themes)
     imgui.end_popup()
 
 
@@ -535,13 +528,7 @@ def wrapped_tooltip(
         if truncated:
             imgui.separator()
             remaining = len(text) - eff_limit
-            lc = current_lang(lang)
-            if lc == "en":
-                footer = f"... {len(text)} chars total, showing first {eff_limit} ({remaining} more)"
-            elif lc == "ja":
-                footer = f"…… 全 {len(text)} 文字中 {eff_limit} 文字を表示（残り {remaining} 文字）"
-            else:
-                footer = f"…… 共 {len(text)} 字，已显示前 {eff_limit} 字（剩余 {remaining} 字）"
+            footer = t("tooltip.truncated", current_lang(lang), total=len(text), shown=eff_limit, remaining=remaining)
             if theme is not None:
                 imgui.text_colored(theme.text_muted, footer)
             else:

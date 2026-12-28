@@ -11,6 +11,7 @@ from typing import Any, Callable, Literal
 from imgui_bundle import ImVec2, ImVec4, imgui
 
 from ..gl_texture import GLTexture
+from ..i18n import t
 from ..signals import Signal
 from ..theme import ThemePalette, u32, with_alpha
 from .base import current_lang, current_theme
@@ -20,13 +21,17 @@ from .toolbar import icon_tool_button, toolbar_separator
 AnnotationKind = Literal["rect", "ellipse", "arrow", "pen", "mosaic", "text"]
 RGBA = tuple[int, int, int, int]
 
-ANNOTATION_COLORS: tuple[tuple[str, RGBA], ...] = (
-    ("红", (239, 68, 68, 255)),
-    ("橙", (245, 158, 11, 255)),
-    ("绿", (34, 197, 94, 255)),
-    ("蓝", (59, 130, 246, 255)),
-    ("白", (255, 255, 255, 255)),
-    ("黑", (24, 24, 27, 255)),
+_ANNO_COLOR_RGBAS: tuple[RGBA, ...] = (
+    (239, 68, 68, 255),
+    (245, 158, 11, 255),
+    (34, 197, 94, 255),
+    (59, 130, 246, 255),
+    (255, 255, 255, 255),
+    (24, 24, 27, 255),
+)
+
+ANNOTATION_COLORS: tuple[tuple[str, RGBA], ...] = tuple(
+    (t(f"anno.c_{idx}", "zh"), rgba) for idx, rgba in enumerate(_ANNO_COLOR_RGBAS)
 )
 
 _FONT_CANDIDATES: tuple[str, ...] = (
@@ -448,72 +453,6 @@ def render_annotations_pil(base_img: Any, annotations: list[Annotation]) -> Any:
 # ---------------------------------------------------------------------------
 # Real-time 60fps ImDrawList Vector Annotation Canvas Widget
 # ---------------------------------------------------------------------------
-_ANNO_I18N: dict[str, dict[str, str]] = {
-    "zh": {
-        "select": "选择 / 移动 (0 / V)",
-        "rect": "矩形框 (1)",
-        "ellipse": "椭圆框 (2)",
-        "arrow": "箭头 (3)",
-        "pen": "自由画笔 (4)",
-        "mosaic": "马赛克 (5)",
-        "text": "文字标注 (6)",
-        "undo": "撤销 (Ctrl+Z)",
-        "redo": "重做 (Ctrl+Y)",
-        "delete": "删除 (Del)",
-        "clear": "清空 (Ctrl+Shift+X)",
-        "edit_text": "编辑文字 (F2)",
-        "empty": "未加载图像",
-        "c_0": "红",
-        "c_1": "橙",
-        "c_2": "绿",
-        "c_3": "蓝",
-        "c_4": "白",
-        "c_5": "黑",
-    },
-    "en": {
-        "select": "Select / Move (0 / V)",
-        "rect": "Rectangle (1)",
-        "ellipse": "Ellipse (2)",
-        "arrow": "Arrow (3)",
-        "pen": "Freehand Pen (4)",
-        "mosaic": "Mosaic (5)",
-        "text": "Text (6)",
-        "undo": "Undo (Ctrl+Z)",
-        "redo": "Redo (Ctrl+Y)",
-        "delete": "Delete (Del)",
-        "clear": "Clear (Ctrl+Shift+X)",
-        "edit_text": "Edit Text (F2)",
-        "empty": "No image loaded.",
-        "c_0": "Red",
-        "c_1": "Orange",
-        "c_2": "Green",
-        "c_3": "Blue",
-        "c_4": "White",
-        "c_5": "Black",
-    },
-    "ja": {
-        "select": "選択 / 移動 (0 / V)",
-        "rect": "矩形 (1)",
-        "ellipse": "楕円 (2)",
-        "arrow": "矢印 (3)",
-        "pen": "ペン (4)",
-        "mosaic": "モザイク (5)",
-        "text": "テキスト (6)",
-        "undo": "元に戻す (Ctrl+Z)",
-        "redo": "やり直し (Ctrl+Y)",
-        "delete": "削除 (Del)",
-        "clear": "すべてクリア (Ctrl+Shift+X)",
-        "edit_text": "テキスト編集 (F2)",
-        "empty": "画像が読み込まれていません",
-        "c_0": "赤",
-        "c_1": "オレンジ",
-        "c_2": "緑",
-        "c_3": "青",
-        "c_4": "白",
-        "c_5": "黒",
-    },
-}
-
 _EDIT_TOOLS: tuple[tuple[str, str], ...] = (
     ("select", "0"),
     ("rect", "1"),
@@ -894,7 +833,7 @@ class ImageAnnotationCanvas:
     def render_toolbar(self, *, theme: ThemePalette | None = None, lang: str | None = None) -> None:
         """Render the vector-icon annotation toolbar (tools, colors, size stepper, undo/redo/delete/clear)."""
         th = current_theme(theme)
-        tr = _ANNO_I18N.get(current_lang(lang), _ANNO_I18N["en"])
+        lc = current_lang(lang)
         for idx_t, (t_id, t_badge) in enumerate(_EDIT_TOOLS):
             if idx_t > 0:
                 imgui.same_line(0.0, 4.0)
@@ -904,7 +843,7 @@ class ImageAnnotationCanvas:
                 th,
                 active=self.tool == t_id,
                 badge=t_badge,
-                tooltip=tr[t_id],
+                tooltip=t(f"anno.{t_id}", lc),
             ):
                 self.tool = t_id
                 self._drag_mode = "none"
@@ -918,7 +857,7 @@ class ImageAnnotationCanvas:
         dl_top = imgui.get_window_draw_list()
         sw_sz = 18.0
         cur_y_base = imgui.get_cursor_pos_y()
-        for c_idx, (c_name, rgba) in enumerate(ANNOTATION_COLORS):
+        for c_idx, (_c_name, rgba) in enumerate(ANNOTATION_COLORS):
             if c_idx > 0:
                 imgui.same_line(0.0, 4.0)
             imgui.set_cursor_pos_y(cur_y_base + 4.0)
@@ -938,7 +877,7 @@ class ImageAnnotationCanvas:
             else:
                 dl_top.add_rect(p0, p1, u32(with_alpha(th.text, 0.35)), 4.0, 1.0)
             if imgui.is_item_hovered():
-                imgui.set_tooltip(f"{tr.get(f'c_{c_idx}', c_name)} (C / Shift+C)")
+                imgui.set_tooltip(f"{t(f'anno.c_{c_idx}', lc)} (C / Shift+C)")
 
         active_kind = sel_anno.kind if sel_anno is not None else self.tool
         imgui.same_line(0.0, 10.0)
@@ -973,28 +912,28 @@ class ImageAnnotationCanvas:
 
         toolbar_separator(th)
         imgui.set_cursor_pos_y(cur_y_base)
-        if icon_tool_button(f"{self.id}_undo", "undo", th, disabled=not self.history.can_undo(), tooltip=tr["undo"]):
+        if icon_tool_button(f"{self.id}_undo", "undo", th, disabled=not self.history.can_undo(), tooltip=t("anno.undo", lc)):
             if self.history.undo():
                 self.selected_idx = None
                 self.changed.emit()
         imgui.same_line(0.0, 4.0)
-        if icon_tool_button(f"{self.id}_redo", "redo", th, disabled=not self.history.can_redo(), tooltip=tr["redo"]):
+        if icon_tool_button(f"{self.id}_redo", "redo", th, disabled=not self.history.can_redo(), tooltip=t("anno.redo", lc)):
             if self.history.redo():
                 self.selected_idx = None
                 self.changed.emit()
         imgui.same_line(0.0, 4.0)
-        if icon_tool_button(f"{self.id}_del", "trash", th, disabled=sel_anno is None, tooltip=tr["delete"]):
+        if icon_tool_button(f"{self.id}_del", "trash", th, disabled=sel_anno is None, tooltip=t("anno.delete", lc)):
             if self.selected_idx is not None and self.history.delete(self.selected_idx):
                 self.selected_idx = None
                 self.changed.emit()
         imgui.same_line(0.0, 4.0)
-        if icon_tool_button(f"{self.id}_clr", "clear", th, disabled=not self.history.items, tooltip=tr["clear"]):
+        if icon_tool_button(f"{self.id}_clr", "clear", th, disabled=not self.history.items, tooltip=t("anno.clear", lc)):
             self.history.clear(record_undo=True)
             self.selected_idx = None
             self.changed.emit()
         if sel_anno is not None and sel_anno.kind == "text":
             imgui.same_line(0.0, 4.0)
-            if icon_tool_button(f"{self.id}_etxt", "edit_text", th, active=True, tone="teal", tooltip=tr["edit_text"]):
+            if icon_tool_button(f"{self.id}_etxt", "edit_text", th, active=True, tone="teal", tooltip=t("anno.edit_text", lc)):
                 self._text_pos_px = (sel_anno.rect[0], sel_anno.rect[1])
                 self._text_edit_idx = self.selected_idx
                 self._text_buf = sel_anno.text
@@ -1010,10 +949,9 @@ class ImageAnnotationCanvas:
     ) -> None:
         """Render the optional toolbar and interactive 60fps vector annotation canvas."""
         lc = current_lang(lang)
-        tr = _ANNO_I18N.get(lc, _ANNO_I18N["en"])
         th = current_theme(theme)
         if self._base_img is None:
-            imgui.text_colored(th.text_muted, tr["empty"])
+            imgui.text_colored(th.text_muted, t("anno.empty", lc))
             return
 
         bw, bh = int(self._base_img.width), int(self._base_img.height)

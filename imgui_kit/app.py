@@ -35,6 +35,7 @@ from .command_bus import (
 from .dialogs import FileDialogMode, NativeFileDialogManager
 from .fonts import FontManager
 from .gl_texture import GLTexture
+from .i18n import t
 from .settings import AppSettings
 from .signals import drain_ui_signals
 from .theme import (
@@ -413,11 +414,7 @@ class DesktopApp:
 
     def _tray_default_labels(self) -> tuple[str, str]:
         lang = normalize_lang(self.get_ui_language())
-        if lang == "en":
-            return ("Show Window", "Exit")
-        if lang == "ja":
-            return ("ウィンドウを表示", "終了")
-        return ("显示窗口", "退出")
+        return (t("common.show_window", lang), t("common.exit", lang))
 
     def _ensure_single_instance_acquired(self) -> bool:
         if self._single_instance_guard is None:
@@ -557,11 +554,11 @@ class DesktopApp:
 
     def get_theme_button_label(self) -> str:
         """Return legacy text label for the topbar theme button (unused in compact icon mode)."""
-        return "主题"
+        return t("app.theme", self.get_ui_language())
 
     def get_font_button_label(self) -> str:
         """Return legacy text label for the topbar font button (unused in compact icon mode)."""
-        return "字体"
+        return t("app.font", self.get_ui_language())
 
     # ---- Internal lifecycle ----
     def _apply_icon_and_corners(self) -> None:
@@ -885,12 +882,7 @@ class DesktopApp:
                 self._open_theme_popup = False
                 imgui.open_popup("##imgui_kit_theme_popup")
             cur_theme_lbl = theme_display_name(self.theme, lang)
-            if lang == "en":
-                tooltip(f"Switch Theme (Current: {cur_theme_lbl})")
-            elif lang == "ja":
-                tooltip(f"テーマを切り替え（現在：{cur_theme_lbl}）")
-            else:
-                tooltip(f"切换主题（当前：{cur_theme_lbl}）")
+            tooltip(t("app.theme_tip", lang, theme=cur_theme_lbl))
             # Draw crisp painter's palette / theme icon
             cx = bp0.x + w_theme * 0.5
             cy = bp0.y + frame_h * 0.5
@@ -916,12 +908,7 @@ class DesktopApp:
             fp0 = imgui.get_cursor_screen_pos()
             if imgui.button("##imgui_kit_font_btn", imgui.ImVec2(w_font, frame_h)):
                 self.fonts.open_modal()
-            if lang == "en":
-                tooltip("Font & Size Settings")
-            elif lang == "ja":
-                tooltip("フォントとサイズ設定")
-            else:
-                tooltip("字体与字号设置")
+            tooltip(t("app.font_tip", lang))
             # Draw crisp "Aa" typography icon centered inside button
             aa = "Aa"
             aa_sz = imgui.calc_text_size(aa)
@@ -958,10 +945,7 @@ class DesktopApp:
                             minimize_window(self._hwnd)
                     else:
                         minimize_window(self._hwnd)
-                if self.minimize_to_tray:
-                    tooltip("Minimize to Tray" if lang == "en" else ("トレイに最小化" if lang == "ja" else "最小化到托盘"))
-                else:
-                    tooltip("Minimize" if lang == "en" else ("最小化" if lang == "ja" else "最小化"))
+                tooltip(t("app.minimize_to_tray" if self.minimize_to_tray else "app.minimize", lang))
                 mcx = mp0.x + w_win_btn * 0.5
                 mcy = mp0.y + frame_h * 0.5
                 dl.add_line(imgui.ImVec2(mcx - 6.0, mcy + 0.5), imgui.ImVec2(mcx + 6.0, mcy + 0.5), text_u32, 1.5)
@@ -974,7 +958,7 @@ class DesktopApp:
                 maximized = is_window_maximized(self._hwnd)
                 if imgui.button("##imgui_kit_win_max", imgui.ImVec2(w_win_btn, frame_h)):
                     toggle_maximize_window(self._hwnd)
-                tooltip("还原" if maximized else "最大化")
+                tooltip(t("app.restore" if maximized else "app.maximize", lang))
                 xcx = xp0.x + w_win_btn * 0.5
                 xcy = xp0.y + frame_h * 0.5
                 if maximized:
@@ -1024,10 +1008,7 @@ class DesktopApp:
                     else:
                         self.request_exit()
                 close_hovered = imgui.is_item_hovered() or imgui.is_item_active()
-                if self.close_to_tray:
-                    tooltip("Hide to Tray" if lang == "en" else ("トレイに隠す" if lang == "ja" else "隐藏到托盘"))
-                else:
-                    tooltip("Close" if lang == "en" else ("閉じる" if lang == "ja" else "关闭"))
+                tooltip(t("app.hide_to_tray" if self.close_to_tray else "common.close", lang))
                 ccx = cp0.x + w_close_btn * 0.5
                 ccy = cp0.y + frame_h * 0.5
                 close_col = u32(self.theme.text_on_danger) if close_hovered else text_u32

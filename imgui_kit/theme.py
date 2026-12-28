@@ -13,6 +13,8 @@ from typing import Any, Callable, Iterable, Mapping
 
 from imgui_bundle import hello_imgui, imgui
 
+from .i18n import t
+
 
 def hex_to_vec4(h: str, a: float = 1.0) -> imgui.ImVec4:
     """Parse ``#RRGGBB`` or ``#RRGGBBAA`` into an ``ImVec4``."""
@@ -599,7 +601,7 @@ def _make_theme(
 
 DARK_THEME = _make_theme(
     name="dark",
-    display_name="深邃暗黑 (Dark)",
+    display_name=t("theme.dark", "zh"),
     is_dark=True,
     window_bg="#111318",
     card_bg="#1A1D24",
@@ -644,7 +646,7 @@ DARK_THEME = _make_theme(
 
 LIGHT_THEME = _make_theme(
     name="light",
-    display_name="清爽浅色 (Light)",
+    display_name=t("theme.light", "zh"),
     is_dark=False,
     window_bg="#F1F5F9",
     card_bg="#FFFFFF",
@@ -689,7 +691,7 @@ LIGHT_THEME = _make_theme(
 
 NORD_THEME = _make_theme(
     name="nord",
-    display_name="北欧极光 (Nord)",
+    display_name=t("theme.nord", "zh"),
     is_dark=True,
     window_bg="#242933",
     card_bg="#2E3440",
@@ -734,7 +736,7 @@ NORD_THEME = _make_theme(
 
 DRACULA_THEME = _make_theme(
     name="dracula",
-    display_name="德古拉 (Dracula)",
+    display_name=t("theme.dracula", "zh"),
     is_dark=True,
     window_bg="#1E1F29",
     card_bg="#282A36",
@@ -779,7 +781,7 @@ DRACULA_THEME = _make_theme(
 
 CATPPUCCIN_LATTE_THEME = _make_theme(
     name="catppuccin_latte",
-    display_name="拿铁浅色 (Catppuccin Latte)",
+    display_name=t("theme.catppuccin_latte", "zh"),
     is_dark=False,
     window_bg="#EFF1F5",
     card_bg="#FFFFFF",
@@ -824,7 +826,7 @@ CATPPUCCIN_LATTE_THEME = _make_theme(
 
 PURPLE_NIGHT_THEME = _make_theme(
     name="purple_night",
-    display_name="紫夜 (Purple Night)",
+    display_name=t("theme.purple_night", "zh"),
     is_dark=True,
     window_bg="#121016",
     card_bg="#1B1624",
@@ -864,12 +866,12 @@ PURPLE_NIGHT_THEME = _make_theme(
     highlight_fg="#F3ECFF",
     canvas_bg="#0E0B14",
     canvas_gap="#0B0910",
-    aliases=("紫夜",),
+    aliases=(t("theme.purple_night", "zh").split(" (")[0],),
 )
 
 LAVENDER_LIGHT_THEME = _make_theme(
     name="lavender_light",
-    display_name="紫雾浅色 (Lavender Light)",
+    display_name=t("theme.lavender_light", "zh"),
     is_dark=False,
     window_bg="#F3F1F7",
     card_bg="#FFFFFF",
@@ -909,12 +911,12 @@ LAVENDER_LIGHT_THEME = _make_theme(
     highlight_fg="#3B1D70",
     canvas_bg="#1C1726",
     canvas_gap="#120F1A",
-    aliases=("亮色", "紫雾浅色"),
+    aliases=(t("theme.alias_bright", "zh"), t("theme.lavender_light", "zh").split(" (")[0]),
 )
 
 GRAPHITE_THEME = _make_theme(
     name="graphite",
-    display_name="石墨 (Graphite)",
+    display_name=t("theme.graphite", "zh"),
     is_dark=True,
     window_bg="#161616",
     card_bg="#1F1F1F",
@@ -952,12 +954,12 @@ GRAPHITE_THEME = _make_theme(
     stats_bg="#141414",
     highlight="#2B3F4D",
     highlight_fg="#EAF4FB",
-    aliases=("石墨",),
+    aliases=(t("theme.graphite", "zh").split(" (")[0],),
 )
 
 OCEAN_THEME = _make_theme(
     name="ocean",
-    display_name="海洋 (Ocean)",
+    display_name=t("theme.ocean", "zh"),
     is_dark=True,
     window_bg="#0E1621",
     card_bg="#16212E",
@@ -995,12 +997,12 @@ OCEAN_THEME = _make_theme(
     stats_bg="#0C131C",
     highlight="#1B3A5C",
     highlight_fg="#EAF2FF",
-    aliases=("海洋",),
+    aliases=(t("theme.ocean", "zh").split(" (")[0],),
 )
 
 WARM_SAND_THEME = _make_theme(
     name="warm_sand",
-    display_name="暖沙 (Warm Sand)",
+    display_name=t("theme.warm_sand", "zh"),
     is_dark=True,
     window_bg="#1A1613",
     card_bg="#241E19",
@@ -1038,12 +1040,12 @@ WARM_SAND_THEME = _make_theme(
     stats_bg="#16120F",
     highlight="#4A3426",
     highlight_fg="#FFEEDA",
-    aliases=("暖沙",),
+    aliases=(t("theme.warm_sand", "zh").split(" (")[0],),
 )
 
 AMBER_DARK_THEME = _make_theme(
     name="amber_dark",
-    display_name="橙夜暗黑 (Amber Dark)",
+    display_name=t("theme.amber_dark", "zh"),
     is_dark=True,
     window_bg="#111318",
     card_bg="#181C24",
@@ -1079,12 +1081,12 @@ AMBER_DARK_THEME = _make_theme(
     tab_hover="#2B3342",
     tab_active="#EA580C",
     stats_bg="#13161D",
-    aliases=("橙夜",),
+    aliases=(t("theme.amber_dark", "zh")[:2],),
 )
 
 AMBER_LIGHT_THEME = _make_theme(
     name="amber_light",
-    display_name="橙光浅色 (Amber Light)",
+    display_name=t("theme.amber_light", "zh"),
     is_dark=False,
     window_bg="#F3F5F9",
     card_bg="#FFFFFF",
@@ -1120,7 +1122,7 @@ AMBER_LIGHT_THEME = _make_theme(
     tab_hover="#D6DFEC",
     tab_active="#EA580C",
     stats_bg="#F8FAFC",
-    aliases=("橙光浅色",),
+    aliases=(t("theme.amber_light", "zh").split(" (")[0],),
 )
 
 # Ordered global registry
@@ -1163,24 +1165,10 @@ def list_themes() -> list[ThemePalette]:
     return [_THEMES[k] for k in _THEME_ORDER]
 
 
-# Trilingual (zh / en / ja) theme display names
+# Trilingual (zh / en / ja) theme display names (derived from centralized locales)
 THEME_LABELS: dict[str, dict[str, str]] = {
-    "dark": {"zh": "深邃暗黑", "en": "Dark", "ja": "ダーク"},
-    "light": {"zh": "清爽浅色", "en": "Light", "ja": "ライト"},
-    "nord": {"zh": "北欧极光 (Nord)", "en": "Nord", "ja": "ノード (Nord)"},
-    "dracula": {"zh": "德古拉 (Dracula)", "en": "Dracula", "ja": "ドラキュラ (Dracula)"},
-    "catppuccin_latte": {
-        "zh": "拿铁浅色 (Catppuccin Latte)",
-        "en": "Catppuccin Latte",
-        "ja": "カプチーノ ラテ (Catppuccin Latte)",
-    },
-    "purple_night": {"zh": "紫夜", "en": "Purple Night", "ja": "パープルナイト"},
-    "lavender_light": {"zh": "紫雾浅色", "en": "Lavender Light", "ja": "ラベンダーライト"},
-    "graphite": {"zh": "石墨", "en": "Graphite", "ja": "グラファイト"},
-    "ocean": {"zh": "海洋", "en": "Ocean", "ja": "オーシャン"},
-    "warm_sand": {"zh": "暖沙", "en": "Warm Sand", "ja": "ウォームサンド"},
-    "amber_dark": {"zh": "橙夜暗黑", "en": "Amber Dark", "ja": "アンバーダーク"},
-    "amber_light": {"zh": "橙光浅色", "en": "Amber Light", "ja": "アンバーライト"},
+    _name: {lg: t(f"theme.{_name}", lg) for lg in ("zh", "en", "ja")}
+    for _name in _THEME_ORDER
 }
 
 

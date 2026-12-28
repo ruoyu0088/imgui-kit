@@ -20,76 +20,11 @@ from typing import Callable
 
 from imgui_bundle import imgui
 
+from .i18n import t
 from .theme import u32, with_alpha
 from .widgets import int_stepper
 from .widgets.base import current_dialogs, current_lang, current_theme
 from .widgets.helpers import tooltip, trim_label
-
-_FONT_I18N: dict[str, dict[str, str]] = {
-    "zh": {
-        "title": "字体设置",
-        "desc": "可独立设置界面字体与等宽数据字体（支持系统已安装字体，自动合并中文与符号回退层，无需重启即时生效）。",
-        "sys_default": "系统默认",
-        "current": "当前:",
-        "ui_hdr": "界面字体 (UI Font)",
-        "mono_hdr": "等宽字体 (Monospace)",
-        "size": "字号:",
-        "search_ui": "搜索字体...",
-        "search_mono": "搜索等宽...",
-        "mono_only": "仅等宽",
-        "browse": "浏览...",
-        "pick_ui": "选择界面字体",
-        "pick_mono": "选择等宽字体",
-        "filter_fonts": "字体文件 (*.ttf *.ttc *.otf)",
-        "preview_ui": "UI 预览: 中文字体与英文混排 12345  ● ▶ ■",
-        "preview_mono": "Mono 预览: 0123456789 ABCDEF | 16.0 FPS | 12.4 KB",
-        "apply": "立即应用",
-        "reset": "恢复默认",
-        "close": "关闭",
-    },
-    "en": {
-        "title": "Font Settings",
-        "desc": "Configure UI and monospace fonts independently (installed system fonts supported with automatic CJK & symbol fallback; applies live without restart).",
-        "sys_default": "System Default",
-        "current": "Current:",
-        "ui_hdr": "UI Font",
-        "mono_hdr": "Monospace Font",
-        "size": "Size:",
-        "search_ui": "Search fonts...",
-        "search_mono": "Search mono...",
-        "mono_only": "Mono only",
-        "browse": "Browse...",
-        "pick_ui": "Select UI Font",
-        "pick_mono": "Select Monospace Font",
-        "filter_fonts": "Font Files (*.ttf *.ttc *.otf)",
-        "preview_ui": "UI Preview: Hello World 中文 12345  ● ▶ ■",
-        "preview_mono": "Mono Preview: 0123456789 ABCDEF | 16.0 FPS | 12.4 KB",
-        "apply": "Apply Now",
-        "reset": "Reset",
-        "close": "Close",
-    },
-    "ja": {
-        "title": "フォント設定",
-        "desc": "UI フォントと等幅フォントを個別に設定できます（システムのインストール済みフォントに対応、CJK・記号フォールバック自動合成、再起動不要で即時反映）。",
-        "sys_default": "システム既定",
-        "current": "現在:",
-        "ui_hdr": "UI フォント",
-        "mono_hdr": "等幅フォント (Monospace)",
-        "size": "サイズ:",
-        "search_ui": "フォントを検索...",
-        "search_mono": "等幅を検索...",
-        "mono_only": "等幅のみ",
-        "browse": "参照...",
-        "pick_ui": "UI フォントを選択",
-        "pick_mono": "等幅フォントを選択",
-        "filter_fonts": "フォントファイル (*.ttf *.ttc *.otf)",
-        "preview_ui": "UI プレビュー: 日本語と English 12345  ● ▶ ■",
-        "preview_mono": "Mono プレビュー: 0123456789 ABCDEF | 16.0 FPS | 12.4 KB",
-        "apply": "今すぐ適用",
-        "reset": "既定に戻す",
-        "close": "閉じる",
-    },
-}
 
 try:
     import winreg
@@ -486,8 +421,7 @@ class FontManager:
 
     def _font_display_name(self, path: str, *, lang: str | None = None) -> str:
         if not path:
-            tr = _FONT_I18N.get(current_lang(lang), _FONT_I18N["zh"])
-            return tr["sys_default"]
+            return t("fonts.sys_default", lang)
         norm = os.path.normcase(os.path.abspath(path))
         for fe in self._catalog:
             if os.path.normcase(os.path.abspath(fe.path)) == norm:
@@ -506,7 +440,6 @@ class FontManager:
         dlg = current_dialogs()
         if dlg is None:
             return
-        tr = _FONT_I18N.get(current_lang(lang), _FONT_I18N["zh"])
         start_dir = r"C:\Windows\Fonts" if sys.platform == "win32" else "/usr/share/fonts"
         if not os.path.isdir(start_dir):
             start_dir = ""
@@ -520,13 +453,12 @@ class FontManager:
                     self._draft_mono_path = chosen
                     self._scroll_mono_to_selected = True
 
-        dlg.open_file(title, start_dir, [tr["filter_fonts"], "*.ttf *.ttc *.otf"], _on_picked)
+        dlg.open_file(title, start_dir, [t("fonts.filter_fonts", lang), "*.ttf *.ttc *.otf"], _on_picked)
 
     def render_modal(self, on_applied: Callable[[], None] | None = None, *, lang: str | None = None) -> None:
         """Render the built-in Font Settings modal dialog when open."""
         lc = current_lang(lang)
-        tr = _FONT_I18N.get(lc, _FONT_I18N["zh"])
-        popup_id = f"{tr['title']}###imgui_kit_font_modal"
+        popup_id = f"{t('fonts.title', lc)}###imgui_kit_font_modal"
         if self.modal_open:
             imgui.open_popup(popup_id)
             self.modal_open = False
@@ -546,7 +478,7 @@ class FontManager:
         if not opened:
             return
 
-        imgui.text_wrapped(tr["desc"])
+        imgui.text_wrapped(t("fonts.desc", lc))
         imgui.spacing()
 
         th = current_theme()
@@ -556,7 +488,7 @@ class FontManager:
 
         def _render_selected_badge(path: str) -> None:
             name = self._font_display_name(path, lang=lc)
-            imgui.text_colored(th.text_muted, tr["current"])
+            imgui.text_colored(th.text_muted, t("fonts.current", lc))
             imgui.same_line(0.0, 6.0)
             max_w = max(80.0, imgui.get_content_region_avail().x - 4.0)
             imgui.text_colored(th.accent, trim_label(name, max_w))
@@ -584,20 +516,20 @@ class FontManager:
         # Left: UI Font
         imgui.begin_child("##ui_font_col", imgui.ImVec2(col_w, col_h), imgui.ChildFlags_.borders,
                           imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse)
-        imgui.text(tr["ui_hdr"])
+        imgui.text(t("fonts.ui_hdr", lc))
         _render_selected_badge(self._draft_ui_path)
         imgui.align_text_to_frame_padding()
-        imgui.text(tr["size"])
+        imgui.text(t("fonts.size", lc))
         imgui.same_line()
         _, new_ui_sz = int_stepper("##ui_sz", int(round(self._draft_ui_size)), 11, 32, step=1, fast_step=2, width=130.0)
         self._draft_ui_size = float(new_ui_sz)
         imgui.same_line()
         imgui.text_disabled("px (11-32)")
         imgui.set_next_item_width(-78)
-        _, self._search_ui = imgui.input_text_with_hint("##search_ui", tr["search_ui"], self._search_ui)
+        _, self._search_ui = imgui.input_text_with_hint("##search_ui", t("fonts.search_ui", lc), self._search_ui)
         imgui.same_line()
-        if imgui.button(f"{tr['browse']}##ui_br", imgui.ImVec2(70, 0)):
-            self._open_font_file_dialog("ui", tr["pick_ui"], lang=lc)
+        if imgui.button(f"{t('common.browse', lc)}##ui_br", imgui.ImVec2(70, 0)):
+            self._open_font_file_dialog("ui", t("fonts.pick_ui", lc), lang=lc)
         imgui.begin_child("##ui_list", imgui.ImVec2(0, 0), imgui.ChildFlags_.none)
         q_ui = self._search_ui.strip().lower()
         for fe in self._catalog:
@@ -617,22 +549,22 @@ class FontManager:
         # Right: Monospace Font
         imgui.begin_child("##mono_font_col", imgui.ImVec2(col_w, col_h), imgui.ChildFlags_.borders,
                           imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse)
-        imgui.text(tr["mono_hdr"])
+        imgui.text(t("fonts.mono_hdr", lc))
         _render_selected_badge(self._draft_mono_path)
         imgui.align_text_to_frame_padding()
-        imgui.text(tr["size"])
+        imgui.text(t("fonts.size", lc))
         imgui.same_line()
         _, new_mono_sz = int_stepper("##mono_sz", int(round(self._draft_mono_size)), 11, 32, step=1, fast_step=2, width=130.0)
         self._draft_mono_size = float(new_mono_sz)
         imgui.same_line()
         imgui.text_disabled("px (11-32)")
         imgui.set_next_item_width(-164)
-        _, self._search_mono = imgui.input_text_with_hint("##search_mono", tr["search_mono"], self._search_mono)
+        _, self._search_mono = imgui.input_text_with_hint("##search_mono", t("fonts.search_mono", lc), self._search_mono)
         imgui.same_line()
-        _, self._mono_only = imgui.checkbox(tr["mono_only"], self._mono_only)
+        _, self._mono_only = imgui.checkbox(t("fonts.mono_only", lc), self._mono_only)
         imgui.same_line()
-        if imgui.button(f"{tr['browse']}##mono_br", imgui.ImVec2(70, 0)):
-            self._open_font_file_dialog("mono", tr["pick_mono"], lang=lc)
+        if imgui.button(f"{t('common.browse', lc)}##mono_br", imgui.ImVec2(70, 0)):
+            self._open_font_file_dialog("mono", t("fonts.pick_mono", lc), lang=lc)
         imgui.begin_child("##mono_list", imgui.ImVec2(0, 0), imgui.ChildFlags_.none)
         q_m = self._search_mono.strip().lower()
         for fe in self._catalog:
@@ -654,13 +586,13 @@ class FontManager:
         prev_h = max(50.0, imgui.get_text_line_height() * 2.0 + 18.0)
         imgui.begin_child("##font_prev", imgui.ImVec2(0, prev_h), imgui.ChildFlags_.borders,
                           imgui.WindowFlags_.no_scrollbar | imgui.WindowFlags_.no_scroll_with_mouse)
-        imgui.text(tr["preview_ui"])
+        imgui.text(t("fonts.preview_ui", lc))
         with self.use_mono():
-            imgui.text(tr["preview_mono"])
+            imgui.text(t("fonts.preview_mono", lc))
         imgui.end_child()
 
         imgui.spacing()
-        if imgui.button(f"{tr['apply']}##font_apply", imgui.ImVec2(150, 0)):
+        if imgui.button(f"{t('common.apply', lc)}##font_apply", imgui.ImVec2(150, 0)):
             self.ui_path = self._draft_ui_path
             self.ui_size = max(11.0, min(32.0, float(self._draft_ui_size)))
             self.mono_path = self._draft_mono_path
@@ -670,7 +602,7 @@ class FontManager:
                 on_applied()
             imgui.close_current_popup()
         imgui.same_line()
-        if imgui.button(f"{tr['reset']}##font_reset", imgui.ImVec2(108, 0)):
+        if imgui.button(f"{t('common.reset', lc)}##font_reset", imgui.ImVec2(108, 0)):
             self._draft_ui_path = _first_existing(_DEFAULT_UI_CANDIDATES)
             self._draft_ui_size = 16.0
             self._draft_mono_path = _first_existing(_DEFAULT_MONO_CANDIDATES)
@@ -678,7 +610,7 @@ class FontManager:
             self._scroll_ui_to_selected = True
             self._scroll_mono_to_selected = True
         imgui.same_line()
-        if imgui.button(f"{tr['close']}##font_close", imgui.ImVec2(84, 0)):
+        if imgui.button(f"{t('common.close', lc)}##font_close", imgui.ImVec2(84, 0)):
             imgui.close_current_popup()
 
         dlg = current_dialogs()

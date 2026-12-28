@@ -28,6 +28,7 @@ from typing import Any, Callable, Literal
 
 from imgui_bundle import ImVec2, ImVec4, imgui
 
+from ..i18n import t
 from ..signals import Signal
 from ..theme import ThemePalette, hex_to_vec4
 from .base import TextOrFn, current_lang, current_theme, resolve_text
@@ -70,29 +71,14 @@ FieldEditor = Literal[
 
 _HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 
-_DATE_I18N: dict[str, dict[str, Any]] = {
-    "zh": {
-        "weekdays": ["一", "二", "三", "四", "五", "六", "日"],
-        "today": "今天",
-        "now": "现在",
-        "pick_date": "选择日期",
-        "months": [f"{m}月" for m in range(1, 13)],
-    },
-    "en": {
-        "weekdays": ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"],
-        "today": "Today",
-        "now": "Now",
-        "pick_date": "Pick Date",
-        "months": ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
-    },
-    "ja": {
-        "weekdays": ["月", "火", "水", "木", "金", "土", "日"],
-        "today": "今日",
-        "now": "現在",
-        "pick_date": "日付選択",
-        "months": [f"{m}月" for m in range(1, 13)],
-    },
-}
+def _date_tr(lang: str) -> dict[str, Any]:
+    return {
+        "weekdays": t("date.weekdays", lang).split(","),
+        "today": t("date.today", lang),
+        "now": t("date.now", lang),
+        "pick_date": t("date.pick_date", lang),
+        "months": t("date.months", lang).split(","),
+    }
 
 
 @dataclass
@@ -892,7 +878,7 @@ class DataForm:
         show_seconds: bool,
         lc: str,
     ) -> datetime.time | None:
-        tr = _DATE_I18N.get(lc, _DATE_I18N["zh"])
+        tr = _date_tr(lc)
         h, m, s = t.hour, t.minute, t.second
         changed = False
         part_w = 48.0
@@ -939,7 +925,7 @@ class DataForm:
     ) -> datetime.date | None:
         if not imgui.begin_popup(pop_id):
             return None
-        tr = _DATE_I18N.get(lc, _DATE_I18N["zh"])
+        tr = _date_tr(lc)
         year, month = self._cal_view.get(key, (selected.year, selected.month))
         picked: datetime.date | None = None
 
