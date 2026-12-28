@@ -57,9 +57,12 @@ from .helpers import (
     wrapped_tooltip,
 )
 from .icons import (
+    BUILTIN_ICONS,
     COLOR_KEYS,
     ICON_KEYS,
+    IconDrawFn,
     color_picker_combo,
+    draw_builtin_icon,
     draw_gear_icon,
     draw_pin_icon,
     draw_vector_icon,
@@ -80,15 +83,12 @@ from .tabs import TabControl, TabItem, TabStyle
 from .toast import ToastItem, ToastManager, ToastTone
 from .toml_editor import TomlEditorPanel, TomlFileEntry
 from .toolbar import (
-    BUILTIN_ICONS,
     ButtonVariant,
     IconButton,
-    IconDrawFn,
     Toolbar,
     ToolbarButton,
     ToolbarCombo,
     ToolbarItem,
-    draw_builtin_icon,
     icon_tool_button,
     toolbar_separator,
 )

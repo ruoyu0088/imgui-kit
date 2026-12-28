@@ -514,8 +514,8 @@ panel = TomlEditorPanel(
 
 ### 6.13c Vector Icon Library & Live-Preview Pickers
 ```python
-# 20 zero-font-dep ImDrawList icons (ICON_KEYS: folder, config, dev, code, tools, device, win_settings,
-# commander, calc, app, note, star, link, mail, key, cloud, server, chat, gear, pin)
+# 53+ unified scalable zero-font-dep ImDrawList icons (ICON_KEYS / BUILTIN_ICONS in imgui_kit.widgets.icons;
+# all keys work in both draw_vector_icon() badges, icon_picker_combo(), and IconButton / draw_builtin_icon(..., size=14.0))
 # 12 dark/light adaptive semantic colors (COLOR_KEYS: accent, cyan, teal, green, lime, amber, orange, red, rose, purple, indigo, slate)
 col = resolve_semantic_color(theme, color_key)
 draw_vector_icon(dl, x, y, size, icon_key, color_key, theme)

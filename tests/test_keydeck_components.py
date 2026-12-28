@@ -96,12 +96,24 @@ class KeyDeckExtractedTests(unittest.TestCase):
         self.assertTrue(app._web_exit_requested)
 
     def test_vector_icon_registry_and_semantic_colors(self) -> None:
-        self.assertEqual(len(ICON_KEYS), 20)
+        self.assertGreaterEqual(len(ICON_KEYS), 50)
         self.assertEqual(len(COLOR_KEYS), 12)
         icon_names = [k for k, _ in ICON_KEYS]
-        self.assertIn("gear", icon_names)
-        self.assertIn("pin", icon_names)
-        self.assertIn("folder", icon_names)
+        for k in ("gear", "pin", "folder", "mosaic", "undo", "search", "play"):
+            self.assertIn(k, icon_names)
+            self.assertIn(k, imgui_kit.BUILTIN_ICONS)
+        # All ICON_KEYS are backed by the unified BUILTIN_ICONS registry
+        for k, _ in ICON_KEYS:
+            self.assertIn(k, imgui_kit.BUILTIN_ICONS)
+        # Backwards-compatible re-exports from toolbar module
+        from imgui_kit.widgets.toolbar import (
+            BUILTIN_ICONS as TB_BUILTIN_ICONS,
+            IconDrawFn as TB_IconDrawFn,
+            draw_builtin_icon as tb_draw_builtin_icon,
+        )
+        self.assertIs(TB_BUILTIN_ICONS, imgui_kit.BUILTIN_ICONS)
+        self.assertIs(tb_draw_builtin_icon, imgui_kit.draw_builtin_icon)
+        self.assertIsNotNone(TB_IconDrawFn)
 
         for key, _ in COLOR_KEYS:
             c_dark = resolve_semantic_color(DARK_THEME, key)
