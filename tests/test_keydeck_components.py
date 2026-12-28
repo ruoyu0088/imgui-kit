@@ -137,6 +137,25 @@ class KeyDeckExtractedTests(unittest.TestCase):
             self.assertGreaterEqual(fuzzy_pinyin_score("subiao", "鼠标设置"), MIN_SCORE)  # sh/s fuzzy
             self.assertGreaterEqual(fuzzy_pinyin_score("lanya", "蓝牙设备"), MIN_SCORE)
 
+            # Cross-syllable [aei]ng + vowel regression tests
+            s_wangge_short = fuzzy_pinyin_score("wange", "网格")
+            s_wange_e = fuzzy_pinyin_score("wange", "网额")
+            s_wan_e = fuzzy_pinyin_score("wange", "万额")
+            s_wangge_long = fuzzy_pinyin_score("wange", "推送仪表盘: 赛博四宫格 / 网格排版")
+            self.assertGreaterEqual(s_wangge_short, 90)
+            self.assertGreaterEqual(s_wange_e, 90)  # exact full_py = "wange"
+            self.assertGreater(s_wangge_short, s_wan_e)  # fuzzy cand1 (0.90) > cand2 (0.88)
+            self.assertGreaterEqual(s_wangge_long, 70)
+            # Same fuzzy tie-break: shan+gan (cand1=0.90) > shang+an (cand2=0.88)
+            self.assertGreater(fuzzy_pinyin_score("sangan", "山干"), fuzzy_pinyin_score("sangan", "商案"))
+
+            self.assertGreaterEqual(fuzzy_pinyin_score("wangge", "网格"), 90)
+            self.assertGreaterEqual(fuzzy_pinyin_score("fanan", "方案"), 85)
+            self.assertGreaterEqual(fuzzy_pinyin_score("fangan", "方案"), 90)
+            self.assertGreaterEqual(fuzzy_pinyin_score("fenge", "风格"), 85)
+            self.assertGreaterEqual(fuzzy_pinyin_score("shange", "山歌"), 85)
+            self.assertGreaterEqual(fuzzy_pinyin_score("pinge", "品格"), 85)
+
         cmds = [
             CommandItem("c1", "打开字体设置", lambda: None, category="系统", shortcut="Ctrl+F"),
             CommandItem("c2", "Copy Full Path", lambda: None, category="File", shortcut="Ctrl+C"),

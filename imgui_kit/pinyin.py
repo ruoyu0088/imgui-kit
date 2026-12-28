@@ -20,6 +20,7 @@ MIN_SCORE = 30
 
 _HAS_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 _ASCII_QUERY_RE = re.compile(r"^[a-z0-9\s]+$")
+_FUZZY_FINAL_G_RE = re.compile(r"([aei]n)g(?![aeiou])")
 
 
 def _word_starts(text: str) -> set[int]:
@@ -136,11 +137,30 @@ def _fuzzy_syllable(syl: str) -> str:
 
 
 def _fuzzy_query(q: str) -> str:
-    """Apply compatible fuzzy normalization to a continuous ASCII query string."""
+    """Apply global fuzzy normalization to a continuous ASCII query string."""
     s = q.lower().replace(" ", "")
     s = s.replace("zh", "z").replace("ch", "c").replace("sh", "s")
     s = s.replace("ang", "an").replace("eng", "en").replace("ing", "in")
     return s
+
+
+def _fuzzy_query_candidates(q: str) -> list[tuple[str, float]]:
+    """Return ``[(normalized_query, weight), ...]`` for ambiguous cross-syllable ``[aei]ng + vowel`` splits.
+
+    - Candidate 1 (weight 0.90): only reduces ``ang/eng/ing`` when NOT followed by a vowel,
+      preserving syllable-initial ``g`` (e.g. ``wange`` -> ``wange``, ``wangge`` -> ``wange``).
+    - Candidate 2 (weight 0.88): global ``ang/eng/ing -> an/en/in`` reduction so valid splits
+      like ``wang+e`` ("网额") or ``shang+an`` ("商案") also match, slightly behind Candidate 1 on ties.
+    """
+    base = q.lower().replace(" ", "")
+    base = base.replace("zh", "z").replace("ch", "c").replace("sh", "s")
+    if not base:
+        return []
+    cand1 = _FUZZY_FINAL_G_RE.sub(r"\1", base)
+    cand2 = base.replace("ang", "an").replace("eng", "en").replace("ing", "in")
+    if cand2 == cand1:
+        return [(cand1, 0.90)]
+    return [(cand1, 0.90), (cand2, 0.88)]
 
 
 @lru_cache(maxsize=4096)
@@ -180,7 +200,6 @@ def fuzzy_pinyin_score(query: str, text: str) -> int:
         return best
 
     q_compact = q_low.replace(" ", "")
-    fq = _fuzzy_query(q_compact)
 
     # 1. Exact/substring match on pinyin initials (e.g. "sb" -> "鼠标")
     if initials and q_compact in initials:
@@ -195,15 +214,18 @@ def fuzzy_pinyin_score(query: str, text: str) -> int:
         if s_full > best:
             best = s_full
 
-    # 3. Fuzzy pinyin match (e.g. "subiao" -> "鼠标", "lanya" -> "蓝牙")
-    if fq:
+    # 3. Fuzzy pinyin match with dual candidates for cross-syllable [aei]ng + vowel
+    for fq, weight in _fuzzy_query_candidates(q_compact):
         if fuzzy_initials and fq in fuzzy_initials:
-            sc = 88 if fuzzy_initials.startswith(fq) else 82
+            if weight >= 0.90:
+                sc = 88 if fuzzy_initials.startswith(fq) else 82
+            else:
+                sc = 86 if fuzzy_initials.startswith(fq) else 80
             if sc > best:
                 best = sc
         s_fpy = match_score(fq, fuzzy_py)
         if s_fpy >= MIN_SCORE:
-            s_fpy = max(MIN_SCORE, int(s_fpy * 0.90))
+            s_fpy = max(MIN_SCORE, int(s_fpy * weight))
             if s_fpy > best:
                 best = s_fpy
 
