@@ -672,14 +672,26 @@ class ImGuiKitDemoApp(DesktopApp):
     def _refresh_compare_demo(self) -> None:
         try:
             import numpy as np
-            h, w = 256, 384
-            yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-            r = (xx / w * 220.0 + 25.0)
-            g = (yy / h * 200.0 + 30.0)
-            b = (0.5 + 0.5 * np.sin((xx + yy) * 0.05)) * 210.0 + 25.0
-            before = np.stack([r, g, b], axis=-1).clip(0, 255).astype(np.uint8)
+
+            def _make_pattern(h: int, w: int) -> Any:
+                yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+                u = xx / max(1.0, float(w))
+                v = yy / max(1.0, float(h))
+                r = u * 220.0 + 25.0
+                g = v * 200.0 + 30.0
+                b = (0.5 + 0.5 * np.sin((u + v) * 18.0)) * 210.0 + 25.0
+                # Add crisp concentric target rings so 2x resolution difference is easy to inspect
+                dist = np.hypot(u - 0.5, v - 0.5)
+                ring = ((dist > 0.18) & (dist < 0.21)) | ((dist > 0.34) & (dist < 0.36))
+                img = np.stack([r, g, b], axis=-1).clip(0, 255).astype(np.uint8)
+                img[ring] = (250, 235, 110)
+                return img
+
+            # 256x384 original vs 512x768 (2x) enhanced result to showcase normalized viewport sync
+            before = _make_pattern(256, 384)
+            after_hi = _make_pattern(512, 768)
             gain = float(self.stepped_gain.value)
-            after = np.clip((before.astype(np.float32) - 128.0) * gain + 128.0, 0, 255).astype(np.uint8)
+            after = np.clip((after_hi.astype(np.float32) - 128.0) * gain + 128.0, 0, 255).astype(np.uint8)
             self.compare_view.set_images(after, before)
         except Exception:
             pass

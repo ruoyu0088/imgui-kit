@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any, Callable
 
 from imgui_bundle import ImVec2, imgui
@@ -10,7 +11,7 @@ from ..gl_texture import GLTexture
 from ..testing import save_rgba_png
 from ..theme import ThemePalette, accent_button, u32, with_alpha
 from .base import TextOrFn, current_dialogs, current_lang, current_theme, resolve_text
-from .helpers import center_next_modal, tooltip
+from .helpers import center_next_modal, copy_image_to_clipboard, load_image_rgb, tooltip
 
 _I18N: dict[str, dict[str, str]] = {
     "zh": {
@@ -28,6 +29,8 @@ _I18N: dict[str, dict[str, str]] = {
         "mode_swipe": "卷帘对比",
         "save_png": "保存 PNG",
         "save_title": "保存图像为 PNG",
+        "copy_img": "复制图像",
+        "copied": "已复制",
         "before": "原图",
         "after": "结果",
     },
@@ -46,6 +49,8 @@ _I18N: dict[str, dict[str, str]] = {
         "mode_swipe": "Split Swipe",
         "save_png": "Save PNG",
         "save_title": "Save Image as PNG",
+        "copy_img": "Copy Image",
+        "copied": "Copied",
         "before": "Before",
         "after": "After",
     },
@@ -64,6 +69,8 @@ _I18N: dict[str, dict[str, str]] = {
         "mode_swipe": "スワイプ比較",
         "save_png": "PNG 保存",
         "save_title": "PNG 画像として保存",
+        "copy_img": "画像をコピー",
+        "copied": "コピー済",
         "before": "元画像",
         "after": "結果",
     },
@@ -116,6 +123,16 @@ class InteractiveImageCanvas:
         self.zoom: float = 1.0
         self.pan_x: float = 0.0
         self.pan_y: float = 0.0
+        self._norm_pan_x: float = 0.0
+        self._norm_pan_y: float = 0.0
+        self._sync_from_norm: bool = False
+        self._last_fit_w: float = 0.0
+        self._last_fit_h: float = 0.0
+        self.view_changed: bool = False
+        self._source_arr: Any = None
+        self._source_rgba: tuple[bytes, int, int] | None = None
+        self._source_path: str = ""
+        self._copied_until: float = 0.0
         self._popout_open_req: bool = False
         self._panning: bool = False
         self._pan_start_mouse: tuple[float, float] = (0.0, 0.0)
@@ -137,21 +154,39 @@ class InteractiveImageCanvas:
         return int(self._tex.width), int(self._tex.height)
 
     def set_file(self, path: str) -> bool:
-        return self._ensure_tex().update_from_file(path)
+        ok = self._ensure_tex().update_from_file(path)
+        if ok:
+            self._source_path = str(path)
+            self._source_arr = None
+            self._source_rgba = None
+        return ok
 
     def set_rgba(self, rgba_bytes: bytes, width: int, height: int) -> None:
         self._ensure_tex().update_from_rgba(rgba_bytes, width, height)
+        self._source_rgba = (bytes(rgba_bytes), int(width), int(height))
+        self._source_arr = None
+        self._source_path = ""
 
     def set_array(self, rgba_arr: Any) -> bool:
-        return self._ensure_tex().update_from_array(_ensure_rgba(rgba_arr))
+        rgba = _ensure_rgba(rgba_arr)
+        self._source_arr = rgba
+        self._source_rgba = None
+        self._source_path = ""
+        return self._ensure_tex().update_from_array(rgba)
 
     def set_pil(self, pil_image: Any) -> None:
+        self._source_arr = pil_image
+        self._source_rgba = None
+        self._source_path = ""
         self._ensure_tex().update_from_pil(pil_image)
 
     def clear(self) -> None:
         if self._tex is not None:
             self._tex.destroy()
             self._tex = None
+        self._source_arr = None
+        self._source_rgba = None
+        self._source_path = ""
         self.reset_view()
 
     def destroy(self) -> None:
@@ -161,6 +196,60 @@ class InteractiveImageCanvas:
         self.zoom = 1.0
         self.pan_x = 0.0
         self.pan_y = 0.0
+        self._norm_pan_x = 0.0
+        self._norm_pan_y = 0.0
+        self._sync_from_norm = False
+
+    def get_view_state(self) -> tuple[float, float, float]:
+        """Return resolution-independent ``(zoom, norm_pan_x, norm_pan_y)``.
+
+        ``zoom`` is relative to Fit (``1.0`` = fit image to canvas).
+        ``norm_pan_x / norm_pan_y`` are normalized by the displayed image dimensions
+        ``(fit_w * zoom, fit_h * zoom)`` so that the canvas center always maps to
+        normalized image coordinate ``(0.5 - norm_pan_x, 0.5 - norm_pan_y)`` regardless
+        of image pixel resolution or canvas size.
+        """
+        if self._sync_from_norm or self._last_fit_w <= 0.0 or self._last_fit_h <= 0.0:
+            return float(self.zoom), float(self._norm_pan_x), float(self._norm_pan_y)
+        dw = max(1e-6, self._last_fit_w * self.zoom)
+        dh = max(1e-6, self._last_fit_h * self.zoom)
+        return float(self.zoom), float(self.pan_x / dw), float(self.pan_y / dh)
+
+    def set_view_state(self, zoom: float, norm_pan_x: float, norm_pan_y: float) -> None:
+        """Apply a resolution-independent ``(zoom, norm_pan_x, norm_pan_y)`` without flagging ``view_changed``."""
+        self.zoom = max(0.25, min(16.0, float(zoom)))
+        self._norm_pan_x = float(norm_pan_x)
+        self._norm_pan_y = float(norm_pan_y)
+        if self._last_fit_w > 0.0 and self._last_fit_h > 0.0:
+            self.pan_x = self._norm_pan_x * (self._last_fit_w * self.zoom)
+            self.pan_y = self._norm_pan_y * (self._last_fit_h * self.zoom)
+        self._sync_from_norm = True
+
+    def consume_view_changed(self) -> bool:
+        """Return whether user interaction modified the viewport this frame, and clear the flag."""
+        changed = self.view_changed
+        self.view_changed = False
+        return changed
+
+    def copy_to_clipboard(self) -> bool:
+        """Copy the currently loaded image to the system clipboard."""
+        if self._source_arr is not None:
+            ok = copy_image_to_clipboard(self._source_arr)
+        elif self._source_rgba is not None:
+            try:
+                from PIL import Image
+
+                raw, w, h = self._source_rgba
+                ok = copy_image_to_clipboard(Image.frombytes("RGBA", (w, h), raw))
+            except Exception:
+                ok = False
+        elif self._source_path:
+            ok = copy_image_to_clipboard(load_image_rgb(self._source_path))
+        else:
+            ok = False
+        if ok:
+            self._copied_until = time.monotonic() + 1.5
+        return ok
 
     def open_popout(self) -> None:
         self._popout_open_req = True
@@ -174,8 +263,23 @@ class InteractiveImageCanvas:
         max_w = max(1.0, avail.x - self.padding * 2.0)
         max_h = max(1.0, avail.y - self.padding * 2.0)
         fit_scale = min(max_w / iw, max_h / ih)
+        fit_w, fit_h = iw * fit_scale, ih * fit_scale
         eff_scale = fit_scale * self.zoom
-        dw, dh = iw * eff_scale, ih * eff_scale
+        dw, dh = fit_w * self.zoom, fit_h * self.zoom
+
+        size_changed = self._last_fit_w > 0.0 and (
+            abs(fit_w - self._last_fit_w) > 0.5 or abs(fit_h - self._last_fit_h) > 0.5
+        )
+        if self._sync_from_norm or (size_changed and not self._panning):
+            self.pan_x = self._norm_pan_x * dw
+            self.pan_y = self._norm_pan_y * dh
+            self._sync_from_norm = False
+        else:
+            self._norm_pan_x = self.pan_x / max(1e-6, dw)
+            self._norm_pan_y = self.pan_y / max(1e-6, dh)
+
+        self._last_fit_w = fit_w
+        self._last_fit_h = fit_h
         ix = p0.x + (avail.x - dw) * 0.5 + self.pan_x
         iy = p0.y + (avail.y - dh) * 0.5 + self.pan_y
         return ix, iy, dw, dh, eff_scale
@@ -184,6 +288,8 @@ class InteractiveImageCanvas:
         self,
         *,
         show_popout_btn: bool = True,
+        show_copy_btn: bool = False,
+        on_copy: Callable[[], None] | None = None,
         hint_text: TextOrFn = "",
         extra_buttons: Callable[[], None] | None = None,
         theme: ThemePalette | None = None,
@@ -194,28 +300,43 @@ class InteractiveImageCanvas:
         imgui.push_id(f"tb_{self.id}")
         if self.has_image:
             if imgui.small_button("-##zout"):
+                _, nx, ny = self.get_view_state()
                 self.zoom = max(0.25, round(self.zoom / 1.25, 3))
+                self.set_view_state(self.zoom, nx, ny)
+                self.view_changed = True
             tooltip(_tr(lc, "zoom_out"))
             imgui.same_line(0.0, 3.0)
             imgui.text_colored(th.text_muted, f"{int(round(self.zoom * 100))}%")
             imgui.same_line(0.0, 3.0)
             if imgui.small_button("+##zin"):
+                _, nx, ny = self.get_view_state()
                 self.zoom = min(16.0, round(self.zoom * 1.25, 3))
+                self.set_view_state(self.zoom, nx, ny)
+                self.view_changed = True
             tooltip(_tr(lc, "zoom_in"))
             imgui.same_line(0.0, 6.0)
             if imgui.small_button(_tr(lc, "fit")):
                 self.reset_view()
+                self.view_changed = True
             imgui.same_line(0.0, 4.0)
             if imgui.small_button("2x"):
-                self.zoom = 2.0
-                self.pan_x = 0.0
-                self.pan_y = 0.0
+                self.set_view_state(2.0, 0.0, 0.0)
+                self.view_changed = True
             if show_popout_btn:
                 imgui.same_line(0.0, 8.0)
                 with accent_button(th):
                     if imgui.small_button(_tr(lc, "popout")):
                         self.open_popout()
                 tooltip(_tr(lc, "popout_tip"))
+            if show_copy_btn:
+                imgui.same_line(0.0, 6.0)
+                lbl = _tr(lc, "copied") if time.monotonic() < self._copied_until else _tr(lc, "copy_img")
+                if imgui.small_button(f"{lbl}##copy_img"):
+                    if on_copy is not None:
+                        on_copy()
+                        self._copied_until = time.monotonic() + 1.5
+                    else:
+                        self.copy_to_clipboard()
             if extra_buttons is not None:
                 imgui.same_line(0.0, 8.0)
                 extra_buttons()
@@ -271,6 +392,9 @@ class InteractiveImageCanvas:
                             ix2, iy2, dw2, dh2, _ = self._compute_image_rect(p0, avail)
                             self.pan_x += mp.x - (ix2 + nx * dw2)
                             self.pan_y += mp.y - (iy2 + ny * dh2)
+                            self._norm_pan_x = self.pan_x / max(1e-6, dw2)
+                            self._norm_pan_y = self.pan_y / max(1e-6, dh2)
+                            self.view_changed = True
                             ix, iy, dw, dh, _ = self._compute_image_rect(p0, avail)
 
                 pan_btn_down = (
@@ -291,14 +415,21 @@ class InteractiveImageCanvas:
                 if self._panning:
                     if pan_btn_down:
                         mp = imgui.get_mouse_pos()
-                        self.pan_x = self._pan_start_offset[0] + (mp.x - self._pan_start_mouse[0])
-                        self.pan_y = self._pan_start_offset[1] + (mp.y - self._pan_start_mouse[1])
-                        ix, iy, dw, dh, _ = self._compute_image_rect(p0, avail)
+                        new_px = self._pan_start_offset[0] + (mp.x - self._pan_start_mouse[0])
+                        new_py = self._pan_start_offset[1] + (mp.y - self._pan_start_mouse[1])
+                        if new_px != self.pan_x or new_py != self.pan_y:
+                            self.pan_x = new_px
+                            self.pan_y = new_py
+                            self._norm_pan_x = self.pan_x / max(1e-6, dw)
+                            self._norm_pan_y = self.pan_y / max(1e-6, dh)
+                            self.view_changed = True
+                            ix, iy, dw, dh, _ = self._compute_image_rect(p0, avail)
                     else:
                         self._panning = False
 
                 if hovered and imgui.is_mouse_double_clicked(imgui.MouseButton_.right):
                     self.reset_view()
+                    self.view_changed = True
                     ix, iy, dw, dh, _ = self._compute_image_rect(p0, avail)
 
                 dl.push_clip_rect(p0, ImVec2(p0.x + avail.x, p0.y + avail.y), True)
@@ -407,7 +538,12 @@ class InteractiveImageCanvas:
 
 
 class ImageCompareView:
-    """Before/after interactive image comparison widget supporting Result, Side-by-Side, and Split-Swipe modes."""
+    """Before/after interactive image comparison widget supporting Result, Side-by-Side, and Split-Swipe modes.
+
+    In Side-by-Side mode, renders ``before`` and ``after`` in two independent native-resolution
+    :class:`InteractiveImageCanvas` viewports with bidirectional normalized viewport synchronization
+    (accurate even when the two images differ in resolution, e.g. 2x/4x super-resolution).
+    """
 
     def __init__(
         self,
@@ -417,16 +553,23 @@ class ImageCompareView:
         placeholder: TextOrFn = "",
         height: float = 340.0,
         show_save_btn: bool = True,
+        show_copy_btn: bool = True,
     ) -> None:
         self.id = id
+        self.title = title
         self.height = float(height)
         self.show_save_btn = bool(show_save_btn)
+        self.show_copy_btn = bool(show_copy_btn)
         self._before: Any = None
         self._after: Any = None
         self._mode: int = 2  # 0=result, 1=side-by-side, 2=swipe
         self._swipe_pos: float = 0.5
         self._dragging_swipe: bool = False
+        self._popout_open_req: bool = False
+        self._copied_until: float = 0.0
         self._canvas = InteractiveImageCanvas(f"{id}_cmp", title=title, placeholder=placeholder)
+        self._canvas_before = InteractiveImageCanvas(f"{id}_before", title=title, placeholder=placeholder)
+        self._canvas_after = InteractiveImageCanvas(f"{id}_after", title=title, placeholder=placeholder)
 
     def set_images(self, after_arr: Any, before_arr: Any = None) -> None:
         """Set result image (and optional ``before_arr`` for comparison)."""
@@ -435,44 +578,65 @@ class ImageCompareView:
             return
         self._after = _ensure_rgba(after_arr)
         self._before = _ensure_rgba(before_arr) if before_arr is not None else None
+        self._canvas_after.set_array(self._after)
+        if self._before is not None:
+            self._canvas_before.set_array(self._before)
+        else:
+            self._canvas_before.clear()
         self._rebuild_texture()
         self._canvas.reset_view()
+        self._canvas_before.reset_view()
+        self._canvas_after.reset_view()
 
     def clear(self) -> None:
         self._before = None
         self._after = None
         self._canvas.clear()
+        self._canvas_before.clear()
+        self._canvas_after.clear()
 
     def destroy(self) -> None:
         self._canvas.destroy()
+        self._canvas_before.destroy()
+        self._canvas_after.destroy()
+
+    def open_popout(self) -> None:
+        self._popout_open_req = True
+
+    def _active_canvas(self) -> InteractiveImageCanvas:
+        if self._before is not None and self._mode == 1:
+            return self._canvas_after
+        return self._canvas
+
+    def _sync_all_views(self, state: tuple[float, float, float]) -> None:
+        self._canvas.set_view_state(*state)
+        self._canvas_before.set_view_state(*state)
+        self._canvas_after.set_view_state(*state)
 
     def _rebuild_texture(self) -> None:
         if self._after is None:
             self._canvas.clear()
             return
-        import numpy as np
-        from PIL import Image
-
         if self._before is None or self._mode == 0:
             self._canvas.set_array(self._after)
             return
+        if self._mode == 1:
+            # Side-by-side uses independent native-resolution _canvas_before / _canvas_after
+            return
+
+        import numpy as np
+        from PIL import Image
 
         h, w = self._after.shape[:2]
         bef = self._before
         if bef.shape[:2] != (h, w):
             bef = np.asarray(Image.fromarray(bef, mode="RGBA").resize((w, h), Image.LANCZOS), dtype=np.uint8)
 
-        if self._mode == 1:
-            sep = np.full((h, 4, 4), 255, dtype=np.uint8)
-            sep[:, :, :3] = 90
-            comp = np.concatenate([bef, sep, self._after], axis=1)
-            self._canvas.set_array(comp)
-        else:
-            split_x = max(1, min(w - 1, int(round(w * self._swipe_pos))))
-            comp = self._after.copy()
-            comp[:, :split_x] = bef[:, :split_x]
-            comp[:, max(0, split_x - 1) : min(w, split_x + 2), :3] = (255, 200, 60)
-            self._canvas.set_array(comp)
+        split_x = max(1, min(w - 1, int(round(w * self._swipe_pos))))
+        comp = self._after.copy()
+        comp[:, :split_x] = bef[:, :split_x]
+        comp[:, max(0, split_x - 1) : min(w, split_x + 2), :3] = (255, 200, 60)
+        self._canvas.set_array(comp)
 
     def _draw_swipe_overlay(self, dl: Any, ox: float, oy: float, dw: float, dh: float, hovered: bool) -> None:
         if self._before is None or self._mode != 2:
@@ -493,6 +657,177 @@ class ImageCompareView:
         dl.add_line(ImVec2(sx, oy), ImVec2(sx, oy + dh), u32(th.amber), 2.0)
         dl.add_circle_filled(ImVec2(sx, oy + dh * 0.5), 6.0, u32(th.amber))
 
+    @staticmethod
+    def _draw_corner_badge(dl: Any, label: str, th: ThemePalette) -> None:
+        if not label:
+            return
+        wp = imgui.get_window_pos()
+        tsz = imgui.calc_text_size(label)
+        bx0, by0 = wp.x + 8.0, wp.y + 8.0
+        bx1, by1 = bx0 + tsz.x + 12.0, by0 + tsz.y + 6.0
+        dl.add_rect_filled(ImVec2(bx0, by0), ImVec2(bx1, by1), u32(with_alpha(th.popup_bg, 0.82)), 4.0)
+        dl.add_rect(ImVec2(bx0, by0), ImVec2(bx1, by1), u32(with_alpha(th.border, 0.7)), 4.0, 1.0)
+        dl.add_text(ImVec2(bx0 + 6.0, by0 + 3.0), u32(th.text), label)
+
+    def _render_shared_toolbar(
+        self,
+        *,
+        in_popout: bool,
+        th: ThemePalette,
+        lc: str,
+    ) -> None:
+        active = self._active_canvas()
+        if not active.has_image:
+            return
+
+        imgui.push_id("pop_tb" if in_popout else "main_tb")
+        cur_z, cur_nx, cur_ny = active.get_view_state()
+        if imgui.small_button("-##zout"):
+            self._sync_all_views((max(0.25, round(cur_z / 1.25, 3)), cur_nx, cur_ny))
+        tooltip(_tr(lc, "zoom_out"))
+        imgui.same_line(0.0, 3.0)
+        imgui.text_colored(th.text_muted, f"{int(round(cur_z * 100))}%")
+        imgui.same_line(0.0, 3.0)
+        if imgui.small_button("+##zin"):
+            self._sync_all_views((min(16.0, round(cur_z * 1.25, 3)), cur_nx, cur_ny))
+        tooltip(_tr(lc, "zoom_in"))
+        imgui.same_line(0.0, 6.0)
+        if imgui.small_button(_tr(lc, "fit")):
+            self._sync_all_views((1.0, 0.0, 0.0))
+        imgui.same_line(0.0, 4.0)
+        if imgui.small_button("2x"):
+            self._sync_all_views((2.0, 0.0, 0.0))
+
+        if not in_popout:
+            imgui.same_line(0.0, 8.0)
+            with accent_button(th):
+                if imgui.small_button(_tr(lc, "popout")):
+                    self.open_popout()
+            tooltip(_tr(lc, "popout_tip"))
+
+        if self._before is not None:
+            imgui.same_line(0.0, 8.0)
+            for idx, k in enumerate(("mode_single", "mode_side", "mode_swipe")):
+                if idx > 0:
+                    imgui.same_line(0.0, 3.0)
+                if imgui.radio_button(f"{_tr(lc, k)}##m{idx}", self._mode == idx):
+                    if self._mode != idx:
+                        saved_state = self._active_canvas().get_view_state()
+                        self._mode = idx
+                        self._rebuild_texture()
+                        self._sync_all_views(saved_state)
+
+        if self.show_copy_btn and self._after is not None:
+            imgui.same_line(0.0, 8.0)
+            copy_lbl = _tr(lc, "copied") if time.monotonic() < self._copied_until else _tr(lc, "copy_img")
+            if imgui.small_button(f"{copy_lbl}##cmp_copy"):
+                if copy_image_to_clipboard(self._after):
+                    self._copied_until = time.monotonic() + 1.5
+
+        if self.show_save_btn and self._after is not None:
+            imgui.same_line(0.0, 6.0)
+            if imgui.small_button(_tr(lc, "save_png")):
+                dialogs = current_dialogs()
+                if dialogs is not None:
+                    dialogs.save_file(
+                        _tr(lc, "save_title"),
+                        filters=["PNG", "*.png"],
+                        callback=lambda p: save_rgba_png(p if p.lower().endswith(".png") else p + ".png", self._after) if (p and self._after is not None) else None,
+                    )
+
+        if in_popout:
+            imgui.same_line(0.0, 8.0)
+            if imgui.small_button(_tr(lc, "close")):
+                imgui.close_current_popup()
+
+        imgui.pop_id()
+
+    def _render_view_area(
+        self,
+        height: float,
+        *,
+        suffix: str,
+        th: ThemePalette,
+        lc: str,
+    ) -> None:
+        if self._before is not None and self._mode == 1:
+            gap = 6.0
+            avail_w = max(160.0, imgui.get_content_region_avail().x)
+            half_w = max(80.0, (avail_w - gap) * 0.5)
+            bw, bh = self._canvas_before.image_size
+            aw, ah = self._canvas_after.image_size
+            before_lbl = f"{_tr(lc, 'before')} ({bw}×{bh})"
+            after_lbl = f"{_tr(lc, 'after')} ({aw}×{ah})"
+
+            self._canvas_before.render_canvas(
+                width=half_w,
+                height=height,
+                child_suffix=suffix,
+                allow_left_pan=True,
+                on_overlay=lambda dl, _ix, _iy, _dw, _dh, _hov: self._draw_corner_badge(dl, before_lbl, th),
+                theme=th,
+                lang=lc,
+            )
+            imgui.same_line(0.0, gap)
+            self._canvas_after.render_canvas(
+                width=half_w,
+                height=height,
+                child_suffix=suffix,
+                allow_left_pan=True,
+                on_overlay=lambda dl, _ix, _iy, _dw, _dh, _hov: self._draw_corner_badge(dl, after_lbl, th),
+                theme=th,
+                lang=lc,
+            )
+
+            before_changed = self._canvas_before.consume_view_changed()
+            after_changed = self._canvas_after.consume_view_changed()
+            if before_changed:
+                st = self._canvas_before.get_view_state()
+                self._canvas_after.set_view_state(*st)
+                self._canvas.set_view_state(*st)
+            elif after_changed:
+                st = self._canvas_after.get_view_state()
+                self._canvas_before.set_view_state(*st)
+                self._canvas.set_view_state(*st)
+        else:
+            is_swipe = self._before is not None and self._mode == 2
+            self._canvas.render_canvas(
+                width=0.0,
+                height=height,
+                child_suffix=suffix,
+                allow_left_pan=not is_swipe,
+                on_overlay=self._draw_swipe_overlay if is_swipe else None,
+                theme=th,
+                lang=lc,
+            )
+            if self._canvas.consume_view_changed():
+                st = self._canvas.get_view_state()
+                self._canvas_before.set_view_state(*st)
+                self._canvas_after.set_view_state(*st)
+
+    def _render_popout_modal(self, *, th: ThemePalette, lc: str) -> None:
+        title_str = resolve_text(self.title) if self.title else _tr(lc, "title")
+        popup_id = f"{title_str}###pop_{self.id}"
+        if self._popout_open_req:
+            self._popout_open_req = False
+            vp = imgui.get_main_viewport()
+            w = max(760.0, vp.work_size.x * 0.88)
+            h = max(560.0, vp.work_size.y * 0.88)
+            center_next_modal((w, h))
+            imgui.open_popup(popup_id)
+
+        flags = imgui.WindowFlags_.no_collapse
+        opened, keep = imgui.begin_popup_modal(popup_id, True, flags)
+        if opened:
+            if not keep:
+                imgui.close_current_popup()
+            else:
+                self._render_shared_toolbar(in_popout=True, th=th, lc=lc)
+                imgui.separator()
+                avail_h = max(240.0, imgui.get_content_region_avail().y - 6.0)
+                self._render_view_area(avail_h, suffix="_popout", th=th, lc=lc)
+            imgui.end_popup()
+
     def render(
         self,
         *,
@@ -506,41 +841,9 @@ class ImageCompareView:
 
         imgui.push_id(self.id)
         try:
-            def _extra() -> None:
-                if self._before is not None:
-                    for idx, k in enumerate(("mode_single", "mode_side", "mode_swipe")):
-                        if idx > 0:
-                            imgui.same_line(0.0, 3.0)
-                        if imgui.radio_button(f"{_tr(lc, k)}##m{idx}", self._mode == idx):
-                            self._mode = idx
-                            self._rebuild_texture()
-                if self.show_save_btn and self._after is not None:
-                    imgui.same_line(0.0, 8.0)
-                    if imgui.small_button(_tr(lc, "save_png")):
-                        dialogs = current_dialogs()
-                        if dialogs is not None:
-                            dialogs.save_file(
-                                _tr(lc, "save_title"),
-                                filters=["PNG", "*.png"],
-                                callback=lambda p: save_rgba_png(p if p.lower().endswith(".png") else p + ".png", self._after) if (p and self._after is not None) else None,
-                            )
-
-            is_swipe = self._before is not None and self._mode == 2
-            self._canvas.render_toolbar(extra_buttons=_extra, theme=th, lang=lc)
-            self._canvas.render_canvas(
-                width=0.0,
-                height=h,
-                allow_left_pan=not is_swipe,
-                on_overlay=self._draw_swipe_overlay if is_swipe else None,
-                theme=th,
-                lang=lc,
-            )
-            self._canvas.render_popout_modal(
-                allow_left_pan=not is_swipe,
-                on_overlay=self._draw_swipe_overlay if is_swipe else None,
-                theme=th,
-                lang=lc,
-            )
+            self._render_shared_toolbar(in_popout=False, th=th, lc=lc)
+            self._render_view_area(h, suffix="", th=th, lc=lc)
+            self._render_popout_modal(th=th, lc=lc)
         finally:
             imgui.pop_id()
 

@@ -40,6 +40,7 @@ from .data_grid import DataGrid
 from .form import ColorPickerButton, FormGrid, SearchInput
 from .helpers import (
     center_next_modal,
+    copy_image_to_clipboard,
     copy_text,
     draw_editor_line_highlight,
     grab_clipboard_rgb,
@@ -201,6 +202,7 @@ __all__ = [
     "tooltip",
     "wrapped_tooltip",
     "copy_text",
+    "copy_image_to_clipboard",
     "open_in_explorer",
     "int_stepper",
     "inline_label_row",

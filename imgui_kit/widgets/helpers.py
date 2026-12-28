@@ -430,6 +430,127 @@ def grab_clipboard_rgb() -> Any:
     return None
 
 
+def _coerce_pil_rgb(arr: Any, bg_color: tuple[int, int, int] = (255, 255, 255)) -> Any:
+    """Convert a uint8 numpy array (H×W, H×W×3, H×W×4) or PIL.Image to an RGB PIL.Image."""
+    from PIL import Image
+
+    if arr is None:
+        return None
+    if isinstance(arr, Image.Image):
+        im = arr
+    else:
+        import numpy as np
+
+        a = np.asarray(arr)
+        if a.size == 0:
+            return None
+        if a.dtype != np.uint8:
+            a = np.clip(a, 0, 255).astype(np.uint8)
+        if a.ndim == 2:
+            im = Image.fromarray(a, mode="L")
+        elif a.ndim == 3 and a.shape[2] == 3:
+            im = Image.fromarray(a, mode="RGB")
+        elif a.ndim == 3 and a.shape[2] == 4:
+            im = Image.fromarray(a, mode="RGBA")
+        else:
+            return None
+
+    bg_rgb = (int(bg_color[0]) & 0xFF, int(bg_color[1]) & 0xFF, int(bg_color[2]) & 0xFF)
+    if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+        rgba = im.convert("RGBA")
+        bg = Image.new("RGBA", rgba.size, (*bg_rgb, 255))
+        return Image.alpha_composite(bg, rgba).convert("RGB")
+    return im.convert("RGB")
+
+
+def copy_image_to_clipboard(
+    arr: Any,
+    *,
+    bg_color: tuple[int, int, int] = (255, 255, 255),
+) -> bool:
+    """Copy a numpy image array (grayscale, RGB, RGBA) or ``PIL.Image.Image`` to the system clipboard.
+
+    RGBA images are alpha-composited onto ``bg_color`` (default white) so transparent pixels
+    do not turn black when pasted into external apps. Returns ``True`` on success, ``False`` on failure.
+    """
+    try:
+        rgb_im = _coerce_pil_rgb(arr, bg_color=bg_color)
+        if rgb_im is None:
+            return False
+    except Exception:
+        return False
+
+    if sys.platform != "win32":
+        return False
+
+    try:
+        import ctypes
+        import time
+
+        buf = io.BytesIO()
+        rgb_im.save(buf, format="BMP")
+        raw_bmp = buf.getvalue()
+        if len(raw_bmp) <= 14:
+            return False
+        dib_data = raw_bmp[14:]
+
+        CF_DIB = 8
+        GMEM_MOVEABLE = 0x0002
+
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+
+        user32.OpenClipboard.argtypes = [ctypes.c_void_p]
+        user32.OpenClipboard.restype = ctypes.c_int
+        user32.EmptyClipboard.argtypes = []
+        user32.EmptyClipboard.restype = ctypes.c_int
+        user32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+        user32.SetClipboardData.restype = ctypes.c_void_p
+        user32.CloseClipboard.argtypes = []
+        user32.CloseClipboard.restype = ctypes.c_int
+
+        kernel32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
+        kernel32.GlobalAlloc.restype = ctypes.c_void_p
+        kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalLock.restype = ctypes.c_void_p
+        kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalUnlock.restype = ctypes.c_int
+        kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
+        kernel32.GlobalFree.restype = ctypes.c_void_p
+
+        opened = False
+        for _ in range(4):
+            if user32.OpenClipboard(None):
+                opened = True
+                break
+            time.sleep(0.01)
+        if not opened:
+            return False
+
+        try:
+            user32.EmptyClipboard()
+            hglobal = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(dib_data))
+            if not hglobal:
+                return False
+            ptr = kernel32.GlobalLock(hglobal)
+            if not ptr:
+                kernel32.GlobalFree(hglobal)
+                return False
+            try:
+                ctypes.memmove(ptr, dib_data, len(dib_data))
+            finally:
+                kernel32.GlobalUnlock(hglobal)
+
+            if not user32.SetClipboardData(CF_DIB, hglobal):
+                kernel32.GlobalFree(hglobal)
+                return False
+            return True
+        finally:
+            user32.CloseClipboard()
+    except Exception:
+        return False
+
+
 def _calc_exact_text_width(text: str) -> float:
     return float(imgui.calc_text_size(text, False).x)
 

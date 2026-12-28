@@ -77,7 +77,7 @@ from imgui_kit import (
     # Low-level helpers
     render_content, resolve_text, resolve_bool,
     current_theme, current_lang, current_fonts, current_dialogs,
-    int_stepper, inline_label_row, rows_to_csv, save_rows_csv, load_image_rgb, grab_clipboard_rgb,
+    int_stepper, inline_label_row, rows_to_csv, save_rows_csv, load_image_rgb, grab_clipboard_rgb, copy_image_to_clipboard,
     tooltip, wrapped_tooltip, trim_label, wrap_lines_to_width, center_next_modal, copy_text, open_in_explorer,
 )
 ```
@@ -625,14 +625,15 @@ if __name__ == "__main__":
 - **`draw_pixel_magnifier(dl, tex_id, image_rgb, px, py, mouse_pos, *, zoom=4, box_size=128.0, selection_rect=None, hint="", theme=None) -> str`**
   - 2x–8x zoomed pixel loupe with crosshair, viewport edge avoidance, selection size readout, and live `#RRGGBB` color swatch/hex picker.
 - **`InteractiveImageCanvas(id, *, title="", placeholder="", nearest=False, padding=8.0)`**
-  - Zoom/pan GPU canvas (`set_file`, `set_rgba`, `set_array`, `set_pil`, `reset_view`, `open_popout`, `destroy`).
-  - Methods: `render_toolbar(...)`, `render_canvas(width=0, height=240, allow_left_pan=True, on_overlay=...)`, `render_popout_modal(...)`, or one-call `render(...)`.
-- **`ImageCompareView(id, *, title="", placeholder="", height=340.0, show_save_btn=True)`**
-  - Before/after comparison (`set_images(after_arr, before_arr=None)`) with Result / Side-by-Side / Split-Swipe modes and PNG export.
+  - Zoom/pan GPU canvas (`set_file`, `set_rgba`, `set_array`, `set_pil`, `reset_view`, `open_popout`, `copy_to_clipboard`, `destroy`).
+  - Resolution-independent normalized viewport sync: `get_view_state() -> (zoom, norm_pan_x, norm_pan_y)`, `set_view_state(zoom, norm_pan_x, norm_pan_y)`, `view_changed` / `consume_view_changed()`.
+  - Methods: `render_toolbar(..., show_copy_btn=False, on_copy=None)`, `render_canvas(width=0, height=240, allow_left_pan=True, on_overlay=...)`, `render_popout_modal(...)`, or one-call `render(...)`.
+- **`ImageCompareView(id, *, title="", placeholder="", height=340.0, show_save_btn=True, show_copy_btn=True)`**
+  - Before/after comparison (`set_images(after_arr, before_arr=None)`) with Result / Side-by-Side (dual native-resolution canvases with bidirectional normalized viewport sync across mismatched resolutions) / Split-Swipe modes, cross-mode & popout-modal viewport preservation, clipboard copy (`copy_image_to_clipboard`), and PNG export.
 - **`AudioWaveformWidget(id, *, label="", sample_rate=16000, height=104.0, allow_record=False, allow_export=True, show_fine_tune=True, enable_shortcuts=False, seek_step_s=2.0, seek_fast_step_s=5.0, speed_step=0.1)`**
   - Zoomable 32x waveform with time ruler, drag selection (`active_slice()`, `selection_changed`), streaming `sounddevice.OutputStream` playback with Play/Pause/Resume/Stop, click-to-seek & relative seek, pure-NumPy WSOLA pitch-preserving time-stretch (`0.5x ~ 2.0x`, zero-copy at `1.0x`; standalone `wsola_time_stretch(samples, sample_rate, speed)`), opt-in single-key (`Space`, `←/→`, `[/]`, `\`) & global `Alt` shortcuts (`Alt+P`, `Alt+←/→`, `Alt+↓/↑`, `Alt+0`), optional mic recording, and WAV/MP3 export.
   - Methods/Props: `play()`, `pause()`, `toggle_play_pause()`, `stop()`, `seek(sec)`, `seek_relative(delta_sec)`, `set_playback_speed(rate)`, `is_playing`, `is_paused`, `playback_position_s`, `playback_speed`.
 - **`SvgViewer(id, *, label="", height=340.0, render_size=2048, show_source_toggle=True)`**
   - 2K SVG preview (`set_svg`, `set_file`, `save_svg`, `save_png`) with white/checkerboard BG toggle, `repair_svg_xml`, and collapsible source (`resvg_py` lazy).
 - **`DataGrid(..., show_csv_actions=True)`** + `.export_csv()` / `.save_csv(path)`.
-- **Helpers**: `inline_label_row`, `rows_to_csv`, `save_rows_csv`, `load_image_rgb`, `grab_clipboard_rgb`, `repair_svg_xml`.
+- **Helpers**: `inline_label_row`, `rows_to_csv`, `save_rows_csv`, `load_image_rgb`, `grab_clipboard_rgb`, `copy_image_to_clipboard(arr, *, bg_color=(255, 255, 255)) -> bool`, `repair_svg_xml`.
