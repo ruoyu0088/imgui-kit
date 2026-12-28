@@ -386,6 +386,32 @@ class WidgetLogicTests(unittest.TestCase):
         finally:
             imgui.destroy_context(ctx)
 
+    def test_unified_tooltip_params_and_destroy_alias(self) -> None:
+        from imgui_kit import (
+            AudioWaveformWidget,
+            SteppedSlider,
+            SystemTrayIcon,
+            ToolbarButton,
+            ToolbarCombo,
+        )
+
+        # Dual tooltip / tooltip_text compatibility
+        self.assertEqual(IconButton("##ib1", "folder", tooltip="A").tooltip_text, "A")
+        self.assertEqual(IconButton("##ib2", "folder", tooltip_text="B").tooltip_text, "B")
+        self.assertEqual(ToolbarButton("##tb1", "Go", tooltip="A").tooltip_text, "A")
+        self.assertEqual(ToolbarButton("##tb2", "Go", tooltip_text="B").tooltip_text, "B")
+        self.assertEqual(ToolbarCombo("##tc1", lambda: ["x"], lambda: 0, tooltip="A").tooltip_text, "A")
+        self.assertEqual(ToolbarCombo("##tc2", lambda: ["x"], lambda: 0, tooltip_text="B").tooltip_text, "B")
+        self.assertEqual(StatusBadge("OK", tooltip="A").tooltip_text, "A")
+        self.assertEqual(StatusBadge("OK", tooltip_text="B").tooltip_text, "B")
+        self.assertEqual(SteppedSlider("##sl1", tooltip="A").tooltip_text, "A")
+        self.assertEqual(SteppedSlider("##sl2", tooltip_text="B").tooltip_text, "B")
+        self.assertEqual(SystemTrayIcon(tooltip="TrayA").tooltip_text, "TrayA")
+        self.assertEqual(SystemTrayIcon(tooltip_text="TrayB").tooltip_text, "TrayB")
+
+        # Unified destroy() alias on AudioWaveformWidget
+        aw = AudioWaveformWidget("##aw_destroy")
+        aw.destroy()
 
 
 if __name__ == "__main__":

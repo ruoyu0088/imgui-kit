@@ -9,7 +9,7 @@ from imgui_bundle import ImVec2, imgui
 from ..signals import Signal
 from ..theme import ThemePalette
 from .base import TextOrFn, current_theme, resolve_text
-from .helpers import inline_label_row, tooltip
+from .helpers import inline_label_row, tooltip as _tooltip
 
 
 class SteppedSlider:
@@ -32,6 +32,7 @@ class SteppedSlider:
         step: float = 0.05,
         is_int: bool = False,
         fmt: str = "",
+        tooltip: TextOrFn = "",
         tooltip_text: TextOrFn = "",
         inline_label: bool = True,
         on_change: Callable[[int | float], None] | None = None,
@@ -43,7 +44,7 @@ class SteppedSlider:
         self.step = float(max(1e-6, step))
         self.is_int = bool(is_int)
         self.fmt = fmt or ("%d" if is_int else "%.2f")
-        self.tooltip_text = tooltip_text
+        self.tooltip_text = tooltip or tooltip_text
         self.inline_label = bool(inline_label)
         self._value: float = float(value)
         self.changed: Signal[[int | float]] = Signal()
@@ -105,7 +106,7 @@ class SteppedSlider:
                 if lbl:
                     imgui.text(lbl)
                     if tip:
-                        tooltip(tip)
+                        _tooltip(tip)
                 avail = max(120.0, imgui.get_content_region_avail().x)
 
             btn_w = 24.0
@@ -126,7 +127,7 @@ class SteppedSlider:
                     changed = True
             changed |= self._handle_arrow_keys()
             if tip:
-                tooltip(tip)
+                _tooltip(tip)
 
             imgui.same_line()
             imgui.set_next_item_width(input_w)

@@ -9,7 +9,7 @@ from imgui_bundle import ImVec2, imgui
 from ..signals import Signal
 from ..theme import ThemePalette, u32
 from .base import BoolOrFn, Renderable, TextOrFn, current_lang, current_theme, render_content, resolve_bool, resolve_text
-from .helpers import copy_text, tooltip
+from .helpers import copy_text, tooltip as _tooltip
 
 _FORM_I18N: dict[str, dict[str, str]] = {
     "zh": {"search": "搜索...", "copy": "复制", "copied": "点击复制"},
@@ -65,7 +65,15 @@ class FormGrid:
         imgui.spacing()
         imgui.separator()
 
-    def row(self, label: TextOrFn, control: Renderable, *, align_label: bool = True, tooltip_text: TextOrFn = "") -> None:
+    def row(
+        self,
+        label: TextOrFn,
+        control: Renderable,
+        *,
+        align_label: bool = True,
+        tooltip: TextOrFn = "",
+        tooltip_text: TextOrFn = "",
+    ) -> None:
         """Render a labeled control row (left label column + full-width right widget/callable)."""
         if not self._opened:
             return
@@ -75,8 +83,9 @@ class FormGrid:
         if align_label:
             imgui.align_text_to_frame_padding()
         imgui.text_colored(th.text_muted, resolve_text(label))
-        if tooltip_text:
-            tooltip(resolve_text(tooltip_text))
+        tip = tooltip or tooltip_text
+        if tip:
+            _tooltip(resolve_text(tip))
         imgui.table_set_column_index(1)
         imgui.set_next_item_width(-1.0)
         render_content(control)
@@ -98,7 +107,7 @@ class FormGrid:
         else:
             imgui.text_unformatted(val_txt)
         if copyable and val_txt:
-            tooltip(tr["copied"])
+            _tooltip(tr["copied"])
             if imgui.is_item_clicked():
                 copy_text(val_txt)
                 copied = True

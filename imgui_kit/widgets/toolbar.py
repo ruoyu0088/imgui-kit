@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from typing import Callable, Literal, Union
 
 from imgui_bundle import ImVec2, imgui
@@ -10,7 +9,7 @@ from imgui_bundle import ImVec2, imgui
 from ..signals import Signal
 from ..theme import ThemePalette, accent_button, danger_button, u32, with_alpha
 from .base import BoolOrFn, TextOrFn, current_theme, resolve_bool, resolve_text
-from .helpers import tooltip
+from .helpers import tooltip as _tooltip
 from .icons import BUILTIN_ICONS, IconDrawFn, draw_builtin_icon
 
 ButtonVariant = Literal["default", "accent", "danger"]
@@ -114,6 +113,7 @@ class IconButton:
         on_click: Callable[[], None] | None = None,
         *,
         tooltip: TextOrFn = "",
+        tooltip_text: TextOrFn = "",
         variant: ButtonVariant = "default",
         active: BoolOrFn = False,
         disabled: BoolOrFn = False,
@@ -123,7 +123,7 @@ class IconButton:
     ) -> None:
         self.id = id
         self.icon = icon
-        self.tooltip_text = tooltip
+        self.tooltip_text = tooltip or tooltip_text
         self.variant = variant
         self.active = active
         self.disabled = disabled
@@ -224,13 +224,14 @@ class ToolbarButton:
         *,
         variant: ButtonVariant = "default",
         tooltip: TextOrFn = "",
+        tooltip_text: TextOrFn = "",
         disabled: BoolOrFn = False,
         width: float = 0.0,
     ) -> None:
         self.id = id
         self.label = label
         self.variant = variant
-        self.tooltip_text = tooltip
+        self.tooltip_text = tooltip or tooltip_text
         self.disabled = disabled
         self.width = float(width)
 
@@ -263,7 +264,7 @@ class ToolbarButton:
         imgui.end_disabled()
         tip = resolve_text(self.tooltip_text)
         if tip:
-            tooltip(tip)
+            _tooltip(tip)
         if hit:
             self.clicked.emit()
         return hit
@@ -281,13 +282,14 @@ class ToolbarCombo:
         *,
         width: float = 165.0,
         tooltip: TextOrFn = "",
+        tooltip_text: TextOrFn = "",
         disabled: BoolOrFn = False,
     ) -> None:
         self.id = id
         self.items_fn = items
         self.selected_index_fn = selected_index
         self.width = float(width)
-        self.tooltip_text = tooltip
+        self.tooltip_text = tooltip or tooltip_text
         self.disabled = disabled
 
         self.changed: Signal[[int, str]] = Signal()
@@ -308,7 +310,7 @@ class ToolbarCombo:
         imgui.end_disabled()
         tip = resolve_text(self.tooltip_text)
         if tip:
-            tooltip(tip)
+            _tooltip(tip)
         if changed and 0 <= new_idx < len(opts):
             self.changed.emit(new_idx, opts[new_idx])
 

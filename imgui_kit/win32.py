@@ -1406,13 +1406,14 @@ class SystemTrayIcon:
     def __init__(
         self,
         *,
+        tooltip: str = "",
         tooltip_text: str = "imgui-kit",
         on_restore: Callable[[], None] | None = None,
         on_exit: Callable[[], None] | None = None,
         menu_items_provider: Callable[[], list[tuple[str, Callable[[], None]]]] | None = None,
         labels_provider: Callable[[], tuple[str, str]] | None = None,
     ) -> None:
-        self.tooltip_text: str = tooltip_text[:127]
+        self.tooltip_text: str = (tooltip or tooltip_text)[:127]
         self._on_restore = on_restore
         self._on_exit = on_exit
         self._menu_items_provider = menu_items_provider
@@ -1463,12 +1464,20 @@ class SystemTrayIcon:
         nid.szTip = self.tooltip_text[:127]
         return nid
 
-    def install(self, hwnd: int, hicon: int = 0, tooltip_text: str | None = None) -> bool:
+    def install(
+        self,
+        hwnd: int,
+        hicon: int = 0,
+        tooltip_text: str | None = None,
+        *,
+        tooltip: str | None = None,
+    ) -> bool:
         """Register (or update) the tray icon attached to ``hwnd``."""
         if not _IS_WIN or not hwnd:
             return False
-        if tooltip_text is not None:
-            self.tooltip_text = tooltip_text[:127]
+        eff_tip = tooltip if tooltip is not None else tooltip_text
+        if eff_tip is not None:
+            self.tooltip_text = eff_tip[:127]
         self._hwnd = int(hwnd)
         resolved = self._resolve_hicon(hicon)
         if hicon and self._owns_hicon and self._hicon and self._hicon != hicon:

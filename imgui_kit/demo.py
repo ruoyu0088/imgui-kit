@@ -36,7 +36,6 @@ from . import (
     IconButton,
     ImageCompareView,
     ImagePreview,
-    InteractiveImageCanvas,
     LogConsole,
     MessageDialog,
     MetricCard,
@@ -56,7 +55,6 @@ from . import (
     ThemeConfig,
     ThemePalette,
     Toolbar,
-    ToolbarButton,
     ToolbarCombo,
     TreeNode,
     TreeView,
@@ -734,7 +732,7 @@ class ImGuiKitDemoApp(DesktopApp):
         """Release GPU textures and stop audio playback before shutdown."""
         self.preview.destroy()
         self.compare_view.destroy()
-        self.audio_wave.dispose()
+        self.audio_wave.destroy()
         self.svg_viewer.destroy()
 
     def measure_topbar_left(self) -> float:

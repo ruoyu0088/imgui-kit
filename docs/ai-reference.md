@@ -617,7 +617,7 @@ if __name__ == "__main__":
 
 ## 9. Interactive Media & Ergonomic Widgets
 
-- **`SteppedSlider(id, label="", *, value=0.5, min_val=0.0, max_val=1.0, step=0.05, is_int=False, fmt="", tooltip_text="", inline_label=True, on_change=None)`**
+- **`SteppedSlider(id, label="", *, value=0.5, min_val=0.0, max_val=1.0, step=0.05, is_int=False, fmt="", tooltip="", inline_label=True, on_change=None)`**
   - Ergonomic slider + direct numeric input + `[-]`/`[+]` + arrow-key nudging (`Shift` 10x, `Ctrl` 0.1x). Property `.value`, method `.set_value(val, emit=False)`, signal `.changed(val)`.
 - **`ImageAnnotationCanvas(id="##imgui_kit_annotation_canvas", *, show_toolbar=True, on_change=None)`**
   - Real-time 60fps `ImDrawList` vector annotation editor (`rect`, `ellipse`, `arrow`, `pen`, `mosaic`, `text`) with single-upload base `GLTexture`, full snapshot `AnnotationHistory` (`Undo/Redo`), right-click move/resize, 8-way handles, arrow-key micro-nudge (`1px` / `Shift 10px`), `C`/`Shift+C` color cycle, `[`/`]` size adjust, double-click/`F2` in-place text edit, and high-DPI export via `export_image()` / `render_annotations_pil(base_img, annotations)`.
@@ -632,7 +632,7 @@ if __name__ == "__main__":
   - Before/after comparison (`set_images(after_arr, before_arr=None)`) with Result / Side-by-Side (dual native-resolution canvases with bidirectional normalized viewport sync across mismatched resolutions) / Split-Swipe modes, cross-mode & popout-modal viewport preservation, clipboard copy (`copy_image_to_clipboard`), and PNG export.
 - **`AudioWaveformWidget(id, *, label="", sample_rate=16000, height=104.0, allow_record=False, allow_export=True, show_fine_tune=True, enable_shortcuts=False, seek_step_s=2.0, seek_fast_step_s=5.0, speed_step=0.1)`**
   - Zoomable 32x waveform with time ruler, drag selection (`active_slice()`, `selection_changed`), streaming `sounddevice.OutputStream` playback with Play/Pause/Resume/Stop, click-to-seek & relative seek, pure-NumPy WSOLA pitch-preserving time-stretch (`0.5x ~ 2.0x`, zero-copy at `1.0x`; standalone `wsola_time_stretch(samples, sample_rate, speed)`), opt-in single-key (`Space`, `←/→`, `[/]`, `\`) & global `Alt` shortcuts (`Alt+P`, `Alt+←/→`, `Alt+↓/↑`, `Alt+0`), optional mic recording, and WAV/MP3 export.
-  - Methods/Props: `play()`, `pause()`, `toggle_play_pause()`, `stop()`, `seek(sec)`, `seek_relative(delta_sec)`, `set_playback_speed(rate)`, `is_playing`, `is_paused`, `playback_position_s`, `playback_speed`.
+  - Methods/Props: `play()`, `pause()`, `toggle_play_pause()`, `stop()`, `destroy()` (`dispose()`), `seek(sec)`, `seek_relative(delta_sec)`, `set_playback_speed(rate)`, `is_playing`, `is_paused`, `playback_position_s`, `playback_speed`.
 - **`SvgViewer(id, *, label="", height=340.0, render_size=2048, show_source_toggle=True)`**
   - 2K SVG preview (`set_svg`, `set_file`, `save_svg`, `save_png`) with white/checkerboard BG toggle, `repair_svg_xml`, and collapsible source (`resvg_py` lazy).
 - **`DataGrid(..., show_csv_actions=True)`** + `.export_csv()` / `.save_csv(path)`.

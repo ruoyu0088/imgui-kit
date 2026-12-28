@@ -13,6 +13,7 @@ from typing import Any, Callable
 from imgui_bundle import imgui
 
 from ..theme import ThemePalette, list_themes, normalize_lang, theme_display_name, u32
+from .base import current_lang
 
 
 def trim_label(text: str, max_w: float) -> str:
@@ -209,6 +210,7 @@ def draw_editor_line_highlight(editor, theme: ThemePalette) -> None:
 def inline_label_row(
     label: str,
     *,
+    tooltip: str = "",
     tooltip_text: str = "",
     label_frac: float = 0.28,
     min_label_w: float = 96.0,
@@ -218,11 +220,12 @@ def inline_label_row(
 
     Falls back to stacked layout only when the container is very narrow (< 260 px).
     """
+    tip = tooltip or tooltip_text
     avail = max(120.0, imgui.get_content_region_avail().x)
     if avail < 260.0:
         imgui.text(label)
-        if tooltip_text or label:
-            tooltip(tooltip_text or label)
+        if tip or label:
+            globals()["tooltip"](tip or label)
         return avail
 
     label_w = max(min_label_w, min(max_label_w, avail * label_frac))
@@ -231,7 +234,7 @@ def inline_label_row(
     shown = trim_label(label, label_w - 8.0)
     imgui.text(shown)
     if imgui.is_item_hovered(imgui.HoveredFlags_.delay_short):
-        full_tip = f"{label}\n{tooltip_text}" if (tooltip_text and shown != label) else (tooltip_text or (label if shown != label else ""))
+        full_tip = f"{label}\n{tip}" if (tip and shown != label) else (tip or (label if shown != label else ""))
         if full_tip:
             imgui.begin_tooltip()
             imgui.push_text_wrap_pos(360.0)
@@ -278,13 +281,9 @@ def save_rows_csv(path: str, rows: Sequence[Mapping[str, Any]]) -> None:
 
 def _pil_to_rgb_white_bg(im: Any) -> Any:
     import numpy as np
-    from PIL import Image
 
-    if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
-        rgba = im.convert("RGBA")
-        bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
-        return np.array(Image.alpha_composite(bg, rgba).convert("RGB"), dtype=np.uint8)
-    return np.array(im.convert("RGB"), dtype=np.uint8)
+    rgb_im = _coerce_pil_rgb(im, bg_color=(255, 255, 255))
+    return np.array(rgb_im, dtype=np.uint8)
 
 
 def load_image_rgb(path: str) -> Any:
@@ -517,6 +516,7 @@ def wrapped_tooltip(
     max_width: float = 480.0,
     max_chars: int = 2000,
     theme: ThemePalette | None = None,
+    lang: str | None = None,
 ) -> None:
     """Render an auto-wrapping hover tooltip for long text with a muted truncation footer."""
     if not text:
@@ -535,7 +535,13 @@ def wrapped_tooltip(
         if truncated:
             imgui.separator()
             remaining = len(text) - eff_limit
-            footer = f"…… 共 {len(text)} 字，已显示前 {eff_limit} 字（剩余 {remaining} 字）"
+            lc = current_lang(lang)
+            if lc == "en":
+                footer = f"... {len(text)} chars total, showing first {eff_limit} ({remaining} more)"
+            elif lc == "ja":
+                footer = f"…… 全 {len(text)} 文字中 {eff_limit} 文字を表示（残り {remaining} 文字）"
+            else:
+                footer = f"…… 共 {len(text)} 字，已显示前 {eff_limit} 字（剩余 {remaining} 字）"
             if theme is not None:
                 imgui.text_colored(theme.text_muted, footer)
             else:

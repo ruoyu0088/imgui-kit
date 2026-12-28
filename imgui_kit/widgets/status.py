@@ -8,7 +8,7 @@ from imgui_bundle import ImVec2, imgui
 
 from ..theme import ThemePalette, u32, with_alpha
 from .base import Renderable, TextOrFn, current_theme, render_content, resolve_text
-from .helpers import tooltip
+from .helpers import tooltip as _tooltip
 
 BadgeTone = Literal["muted", "info", "ok", "warn", "err"]
 ToneOrFn = Union[BadgeTone, Callable[[], BadgeTone]]
@@ -40,11 +40,12 @@ class StatusBadge:
         *,
         show_dot: bool = True,
         tooltip: TextOrFn = "",
+        tooltip_text: TextOrFn = "",
     ) -> None:
         self.text = text
         self.tone = tone
         self.show_dot = bool(show_dot)
-        self.tooltip_text = tooltip
+        self.tooltip_text = tooltip or tooltip_text
 
     def measure_width(self) -> float:
         """Return the horizontal pixel width needed to render this badge."""
@@ -67,7 +68,7 @@ class StatusBadge:
 
         tip = resolve_text(self.tooltip_text) if self.tooltip_text else ""
         if tip:
-            tooltip(tip)
+            _tooltip(tip)
 
         dl = imgui.get_window_draw_list()
         dl.add_rect_filled(p0, ImVec2(p0.x + w, p0.y + frame_h), u32(with_alpha(col, 0.14)), 6.0)

@@ -472,6 +472,10 @@ class AudioWaveformWidget:
         if self._recording:
             self._stop_recording()
 
+    def destroy(self) -> None:
+        """Unified cleanup alias for ``dispose()`` (consistent with other resource-owning widgets)."""
+        self.dispose()
+
     def reset_view_and_selection(self) -> None:
         self.stop()
         self._view_start = 0.0
