@@ -643,9 +643,16 @@ class DesktopApp:
 
         self.on_pre_new_frame()
 
+        want_text = False
+        try:
+            want_text = bool(imgui.get_io().want_text_input)
+        except Exception:
+            want_text = False
+
         busy = (
             self._dragging_titlebar
             or bool(self._resize_edge)
+            or want_text
             or self.fonts.is_dialog_active()
             or self.dialogs.is_active()
             or self.toasts.has_active
@@ -655,6 +662,12 @@ class DesktopApp:
         )
         if self.runner_params is not None:
             self.runner_params.fps_idling.enable_idling = not busy
+        try:
+            live_rp = hello_imgui.get_runner_params()
+            if live_rp is not None:
+                live_rp.fps_idling.enable_idling = not busy
+        except Exception:
+            pass
 
     def _internal_post_new_frame(self) -> None:
         if self._web_bridge is not None and not self._web_only_active:
